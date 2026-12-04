@@ -4,6 +4,7 @@ import type { HtmlTagDescriptor, Logger, Plugin, ViteDevServer } from "vite";
 import { buildCss, emptyUsage, mergeUsage, type Usage } from "./compiler/css.js";
 import { formatOf, type Format } from "./compiler/formats.js";
 import { compileHtml } from "./compiler/html.js";
+import { checkStylesheet } from "./compiler/stylesheet.js";
 import { buildSystem, type System } from "./compiler/system.js";
 import { formatDiagnostics, type Diagnostic } from "./diagnostics.js";
 import { ProjectError, display, loadConfig, walk, type LoadedConfig } from "./node/project.js";
@@ -44,6 +45,9 @@ const isModule = (f: string) => {
  */
 const key = (f: string) => (sep === "\\" ? f.replaceAll("\\", "/") : f);
 
+/** Your own stylesheets (not Kerf's, not a module's CSS part). */
+const isStylesheet = (f: string) => /\.css$/i.test(f) && !f.includes("/node_modules/");
+
 function splitQuery(id: string): [string, string] {
   const i = id.indexOf("?");
   return i === -1 ? [id, ""] : [id.slice(0, i), id.slice(i)];
@@ -83,6 +87,14 @@ export default function kerf(options: KerfPluginOptions = {}): Plugin {
     return r.html;
   }
 
+  /** Check one of your own .css files; it is served as written. */
+  function checkCss(file: string, source: string) {
+    if (!system) return;
+    file = key(file);
+    const severity = loaded?.config.rules?.css ?? "warning";
+    pages.set(file, { usage: emptyUsage(), diagnostics: checkStylesheet(source, display(root, file), system, severity) });
+  }
+
   /** Rebuild the stylesheet; in dev, tell Vite it changed. */
   function refreshCss() {
     if (!system) return;
@@ -105,8 +117,9 @@ export default function kerf(options: KerfPluginOptions = {}): Plugin {
    */
   async function scan() {
     pages.clear();
-    const files = (await walk(root)).filter((f) => viteFormat(f) && !(outDir && key(f).startsWith(outDir + "/")));
-    for (const f of files) compilePage(f, await readFile(f, "utf8"));
+    const all = (await walk(root)).filter((f) => !(outDir && key(f).startsWith(outDir + "/")));
+    for (const f of all.filter((f) => viteFormat(f))) compilePage(f, await readFile(f, "utf8"));
+    for (const f of all.filter((f) => isStylesheet(key(f)))) checkCss(f, await readFile(f, "utf8"));
     refreshCss();
   }
 
@@ -182,6 +195,12 @@ export default function kerf(options: KerfPluginOptions = {}): Plugin {
     // Sub-requests with a query (App.vue?vue&type=style) are parts of a file
     // already compiled whole.
     transform(code, id) {
+      // Your own CSS: checked, never changed. Vite gives the file's text here before its CSS handling.
+      if (!id.includes("?") && isStylesheet(id) && id !== CSS_ID && system) {
+        checkCss(id, code);
+        if (server) log(pages.get(key(id))?.diagnostics ?? []);
+        return undefined;
+      }
       if (id.includes("?") || id.includes("/node_modules/") || !isModule(id) || !system) return undefined;
       const out = compilePage(id, code);
       refreshCss();

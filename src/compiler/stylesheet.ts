@@ -1,0 +1,173 @@
+import { rgbToOklch, type Oklch } from "../color/index.js";
+import type { Diagnostic } from "../diagnostics.js";
+import { nearestInScale, type System } from "./system.js";
+
+/**
+ * Your own CSS, checked against the system: spacing on the space scale,
+ * font sizes on the text scale, colours as roles. Only values are checked,
+ * never selectors, and contrast isn't: which elements a rule reaches can't
+ * be known from the stylesheet alone.
+ *
+ * Parts written with var(), calc() and the like are left alone, as are
+ * 0, auto, percentages, em and the CSS-wide keywords. A line with
+ * `/* kerf-ignore *\/` on it, or on the line above, is skipped.
+ */
+
+const SPACE = /^(padding|margin)(-(top|right|bottom|left|inline|block)(-(start|end))?)?$|^(gap|row-gap|column-gap)$/;
+const COLOUR = /^(color|background|background-color|border(-(top|right|bottom|left|inline|block)(-(start|end))?)?(-color)?|outline|outline-color|fill|stroke|text-decoration|text-decoration-color|caret-color|accent-color|column-rule|column-rule-color)$/;
+const LENGTH = /^(-?)(\d*\.?\d+)(px|rem)$/i;
+/** Common named colours, as hex for finding the nearest role; a hex or function is the usual way in. */
+const NAMED: Record<string, string> = {
+  black: "#000000", white: "#ffffff", red: "#ff0000", green: "#008000", blue: "#0000ff", gray: "#808080",
+  grey: "#808080", silver: "#c0c0c0", orange: "#ffa500", yellow: "#ffff00", purple: "#800080", pink: "#ffc0cb",
+  brown: "#a52a2a", navy: "#000080", teal: "#008080", maroon: "#800000", olive: "#808000", lime: "#00ff00",
+  aqua: "#00ffff", fuchsia: "#ff00ff", gold: "#ffd700", indigo: "#4b0082", violet: "#ee82ee",
+};
+const COLOUR_FN = /^(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/i;
+
+interface Declaration {
+  prop: string;
+  value: string;
+  line: number;
+}
+
+/** Declarations with their line, comments blanked out (newlines kept). */
+function declarations(source: string): { decls: Declaration[]; ignored: Set<number> } {
+  const ignored = new Set<number>();
+  const lineAt = (i: number) => source.slice(0, i).split("\n").length;
+  const text = source.replace(/\/\*[\s\S]*?\*\//g, (c, i: number) => {
+    if (/kerf-ignore/.test(c)) {
+      const line = lineAt(i);
+      // On its own line it covers the next one; at the end of a line, that line.
+      const own = /^\s*$/.test(source.slice(source.lastIndexOf("\n", i - 1) + 1, i));
+      ignored.add(own ? line + c.split("\n").length : line);
+    }
+    return c.replace(/[^\n]/g, " ");
+  });
+  const decls: Declaration[] = [];
+  // A declaration follows { or ; and ends at ; or }. Selectors (a:hover {)
+  // and at-rule conditions (@media (min-width: 40em)) don't.
+  const re = /(?<=[{;]\s*)([a-zA-Z-]+)\s*:\s*([^;{}]*?)\s*(?=[;}])/g;
+  for (const m of text.matchAll(re)) {
+    decls.push({ prop: m[1]!.toLowerCase(), value: m[2]!.replace(/\s*!important$/i, ""), line: lineAt(m.index!) });
+  }
+  return { decls, ignored };
+}
+
+/** Top-level space-separated parts of a value: "1px solid rgb(0 0 0)" -> 3 parts. */
+function parts(value: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let cur = "";
+  for (const ch of value) {
+    if (ch === "(") depth++;
+    if (ch === ")") depth--;
+    if (/[\s,/]/.test(ch) && depth === 0) {
+      if (cur) out.push(cur);
+      cur = "";
+    } else cur += ch;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+function hexToRgb(hex: string): [number, number, number] | undefined {
+  let h = hex.slice(1);
+  if (h.length === 3 || h.length === 4) h = [...h.slice(0, 3)].map((c) => c + c).join("");
+  if (h.length !== 6 && h.length !== 8) return undefined;
+  const n = (i: number) => parseInt(h.slice(i, i + 2), 16) / 255;
+  return [n(0), n(2), n(4)];
+}
+
+function rgbFnToRgb(fn: string): [number, number, number] | undefined {
+  const m = /^rgba?\(([^)]*)\)$/i.exec(fn);
+  if (!m) return undefined;
+  const nums = m[1]!.split(/[\s,/]+/).filter(Boolean).slice(0, 3);
+  if (nums.length < 3) return undefined;
+  const v = nums.map((x) => (x.endsWith("%") ? parseFloat(x) / 100 : parseFloat(x) / 255));
+  return v.some((x) => !Number.isFinite(x)) ? undefined : (v as [number, number, number]);
+}
+
+function oklabDistance(a: Oklch, b: Oklch): number {
+  const ab = (c: Oklch) => [c.l, c.c * Math.cos((c.h * Math.PI) / 180), c.c * Math.sin((c.h * Math.PI) / 180)] as const;
+  const [l1, a1, b1] = ab(a);
+  const [l2, a2, b2] = ab(b);
+  return Math.hypot(l1 - l2, a1 - a2, b1 - b2);
+}
+
+/**
+ * Which roles fit a property: backgrounds take surfaces and accents, text
+ * takes text roles, borders and outlines take border roles. Kerf's default
+ * role names follow this; any role fits when a theme's names don't.
+ */
+function fits(prop: string, role: string): boolean {
+  if (prop.startsWith("background")) return /^(surface|accent)/.test(role);
+  if (prop.startsWith("border") || prop.startsWith("outline") || prop.startsWith("column-rule")) return role.startsWith("border");
+  return /^(text|on-)/.test(role);
+}
+
+/** The role closest to a raw colour, in light mode (where most raw colours were picked). */
+function nearestRole(raw: string, prop: string, sys: System): string | undefined {
+  const hex = raw.startsWith("#") ? raw : NAMED[raw.toLowerCase()];
+  const rgb = hex ? hexToRgb(hex) : rgbFnToRgb(raw);
+  if (!rgb) return undefined;
+  const target = rgbToOklch(rgb);
+  let best: [string, number] | undefined;
+  const all = Object.entries(sys.theme.roles);
+  const suitable = all.filter(([name]) => fits(prop, name));
+  for (const [name, c] of suitable.length ? suitable : all) {
+    const d = oklabDistance(target, c.light.oklch);
+    if (!best || d < best[1]) best = [name, d];
+  }
+  return best?.[0];
+}
+
+const isRawColour = (p: string) => /^#[0-9a-f]{3,8}$/i.test(p) || COLOUR_FN.test(p) || Object.hasOwn(NAMED, p.toLowerCase());
+const px = (m: RegExpExecArray) => Number(m[2]) * (m[3]!.toLowerCase() === "rem" ? 16 : 1);
+const fmt = (n: number) => String(Math.round(n * 100) / 100);
+
+export function checkStylesheet(source: string, file: string, sys: System, severity: Diagnostic["severity"] = "warning"): Diagnostic[] {
+  const { decls, ignored } = declarations(source);
+  const out: Diagnostic[] = [];
+  const report = (d: Declaration, message: string, suggestion?: string) =>
+    out.push({ rule: "css", severity, file, line: d.line, message: `${d.prop}: ${d.value} — ${message}`, suggestion });
+
+  for (const d of decls) {
+    // Each part on its own: in "var(--k-space-48) 20px" the 20px is still checked.
+    // A function's result (var, calc…) isn't a part Kerf can judge, so it passes.
+    if (ignored.has(d.line)) continue;
+
+    if (SPACE.test(d.prop)) {
+      const off = parts(d.value).flatMap((p) => {
+        const m = LENGTH.exec(p);
+        if (!m) return [];
+        const n = px(m);
+        return n === 0 || sys.space.includes(n) ? [] : [n];
+      });
+      if (off.length) {
+        const near = nearestInScale(off[0]!, sys.space).replace("nearest: ", "").split(" or ").map((v) => `var(--k-space-${v})`).join(" or ");
+        report(d, `${off.map((n) => `${fmt(n)}px`).join(", ")} not in space scale`, near);
+      }
+      continue;
+    }
+
+    if (d.prop === "font-size") {
+      const m = LENGTH.exec(d.value.trim());
+      if (!m) continue;
+      const n = px(m);
+      const steps = [...sys.text.values()];
+      if (steps.some((s) => s.px === n || s.minPx === n)) continue;
+      const near = steps.reduce((a, b) => (Math.abs(b.px - n) < Math.abs(a.px - n) ? b : a));
+      report(d, "not a text step", `var(--k-text-${near.name})`);
+      continue;
+    }
+
+    if (COLOUR.test(d.prop)) {
+      const raw = parts(d.value).find(isRawColour);
+      if (!raw) continue;
+      const role = nearestRole(raw, d.prop, sys);
+      report(d, `${raw} is not a colour role (it won't follow dark mode or the contrast checks)`, `var(--k-${role ?? "text"})`);
+    }
+  }
+  return out;
+}

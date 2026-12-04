@@ -41,6 +41,18 @@ async function builtCss(): Promise<string> {
 }
 
 describe("vite build", () => {
+  test("your own CSS is checked: warnings by default, errors with rules.css", async () => {
+    const files = {
+      "index.html": page(`<link rel="stylesheet" href="/site.css"><p s="pad 8">x</p>`),
+      "site.css": `.hero {\n  padding: 13px;\n}\n`,
+    };
+    await project(files);
+    await build(viteConfig(["index.html"]));
+    expect(await builtCss()).toContain("padding:13px");
+    await project(files, `{ brand: { hue: 160 }, rules: { css: "error" } }`);
+    await expect(build(viteConfig(["index.html"]))).rejects.toThrow(/site\.css:2 {2}padding: 13px — 13px not in space scale → try var\(--k-space-12\) or var\(--k-space-16\)/);
+  });
+
   test("rewrites every page and emits one stylesheet with what they use between them", async () => {
     await project({
       "index.html": page(`<main s="stack 24"><a href="/about/" s="button primary">About</a></main>`),

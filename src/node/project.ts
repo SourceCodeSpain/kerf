@@ -165,7 +165,11 @@ export async function runProject(
     Object.assign(s, { source: e.text, locate: e.locate, diagnostics: e.diagnostics });
   }
 
-  const result = compile(config, sources, display(cwd, loaded.path));
+  // Your own stylesheets: checked against the system, copied as written.
+  const stylesheets = await Promise.all(
+    other.filter((f) => f.toLowerCase().endsWith(".css")).map(async (f) => ({ path: display(cwd, f), source: await readFile(f, "utf8") })),
+  );
+  const result = compile(config, sources, display(cwd, loaded.path), stylesheets);
   const written: string[] = [];
   const changed: string[] = [];
 

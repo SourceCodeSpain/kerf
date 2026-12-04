@@ -4,6 +4,7 @@ import { buildCss, emptyUsage } from "./css.js";
 import { formatOf } from "./formats.js";
 import { compileHtml, type Locate } from "./html.js";
 import { buildSystem } from "./system.js";
+import { checkStylesheet } from "./stylesheet.js";
 
 export * from "./system.js";
 export * from "./items.js";
@@ -11,6 +12,7 @@ export * from "./css.js";
 export * from "./html.js";
 export * from "./formats.js";
 export * from "./layouts.js";
+export * from "./stylesheet.js";
 
 export interface SourceFile {
   path: string;
@@ -31,7 +33,16 @@ export interface CompileResult {
   ok: boolean;
 }
 
-export function compile(config: KerfConfig, files: SourceFile[], configFile = "kerf.config.js"): CompileResult {
+/**
+ * Compile markup, and check your own stylesheets (`stylesheets`: .css files,
+ * which are checked but not changed).
+ */
+export function compile(
+  config: KerfConfig,
+  files: SourceFile[],
+  configFile = "kerf.config.js",
+  stylesheets: SourceFile[] = [],
+): CompileResult {
   const { system, diagnostics } = buildSystem(config, configFile);
   if (!system) return { files: [], css: "", diagnostics, ok: false };
 
@@ -41,6 +52,7 @@ export function compile(config: KerfConfig, files: SourceFile[], configFile = "k
     diagnostics.push(...(f.diagnostics ?? []), ...r.diagnostics);
     return { path: f.path, html: r.html };
   });
+  for (const s of stylesheets) diagnostics.push(...checkStylesheet(s.source, s.path, system, config.rules?.css ?? "warning"));
   return {
     files: out,
     css: buildCss(usage, system),

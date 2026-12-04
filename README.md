@@ -35,6 +35,8 @@ import kerf from "@kerfcss/kerf/vite";
 export default { plugins: [kerf()] };
 ```
 
+Your own CSS can use the same scales (`var(--k-space-16)`, `var(--k-text-lg)`, `var(--k-text-muted)`), and `.css` files in your project are checked: off-scale spacing, font sizes and raw colours are warnings, with the variable to use.
+
 `menu` turns a list of links into a panel a button opens on phones and a row from a breakpoint up, with the browser's `popover` and no JavaScript.
 
 `hover:` changes a colour or `round` on hover and keyboard focus (`s="card hover:bg-surface-raised"`), and its contrast is checked too.

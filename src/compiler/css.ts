@@ -470,6 +470,9 @@ export function buildCss(usage: Usage, sys: System): string {
       "color-scheme: light dark",
       ...rootVariables("light", sys, shades),
       `--k-radius: ${rem(sys.radius)}`,
+      // The scales, for your own CSS: var(--k-space-16), var(--k-text-lg).
+      ...[...new Set(sys.space)].sort((a, b) => a - b).map((n) => `--k-space-${n}: ${rem(n)}`),
+      ...[...sys.text.values()].map((s) => `--k-text-${s.name}: ${fontSize(s)}`),
       `--k-font-mono: ${fontStack(sys.mono, MONO)}`,
     ]),
     `@media (prefers-color-scheme: dark) {\n${rule(':root:not([data-theme="light"])', dark).replace(/^/gm, "  ")}\n}`,

@@ -90,7 +90,12 @@ export interface KerfConfig {
      */
     mobileRatio?: number;
   };
-  rules?: { contrast?: "AA" | "AAA"; tapTarget?: number };
+  rules?: {
+    contrast?: "AA" | "AAA";
+    tapTarget?: number;
+    /** Your own .css files: off-scale values and raw colours are warnings (default) or errors. */
+    css?: "warning" | "error";
+  };
   components?: Record<string, ComponentDef>;
   /**
    * Mobile-first breakpoints, min-width in px (default sm 640, md 768,

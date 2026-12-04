@@ -116,6 +116,14 @@ describe("kerf check / build", () => {
     expect(css).toContain(".k-fg-text-muted {");
   });
 
+  test("your own CSS is checked and copied as written", async () => {
+    const css = `.hero {\n  padding: 13px;\n}\n`;
+    await project(undefined, { "src/b.html": good, "src/site.css": css });
+    expect(await kerf("build")).toBe(0);
+    expect([...out, ...err].join("\n")).toContain("src/site.css:2  padding: 13px — 13px not in space scale → try var(--k-space-12) or var(--k-space-16)");
+    expect(await read("dist/site.css")).toBe(css);
+  });
+
   test("stylesheet links get a content hash, which changes with the CSS", async () => {
     const head = `<link rel="stylesheet" href="/kerf.css"><link rel=stylesheet href='../kerf.css'>` +
       `<link rel="stylesheet" href="/mykerf.css"><link rel="stylesheet" href="/kerf.css?keep">`;
