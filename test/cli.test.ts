@@ -235,7 +235,8 @@ describe("--watch", () => {
       // One template changes: it and the stylesheet are rewritten, nothing else.
       await writeFile(join(cwd, "src/b.php"), `<p s="pad 16"><?= $b ?></p>`);
       await until(() => count(/^✓/gm) === 2, "rebuild");
-      expect(lines()).toMatch(/src\/b\.php changed/);
+      // macOS can also report, late, files written just before the watch began.
+      expect(lines()).toMatch(/src\/b\.php\b.* changed/);
       expect(out.at(-1)).toContain("2 of 4 files written");
       expect(await read("dist/b.php")).toBe(`<p class="k-pad-16"><?= $b ?></p>`);
 
