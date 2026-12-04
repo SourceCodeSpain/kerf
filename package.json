@@ -3,6 +3,19 @@
   "version": "0.5.0",
   "description": "A CSS framework that enforces your design system and accessibility at build time.",
   "homepage": "https://kerfcss.dev",
+  "keywords": [
+    "css",
+    "css-framework",
+    "design-system",
+    "design-tokens",
+    "accessibility",
+    "a11y",
+    "wcag",
+    "contrast",
+    "linter",
+    "vite-plugin",
+    "language-server"
+  ],
   "license": "MIT",
   "type": "module",
   "engines": {
