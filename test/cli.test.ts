@@ -292,7 +292,7 @@ describe("--watch", () => {
       stop.abort();
     }
     expect(await done).toBe(0);
-  });
+  }, 20_000); // several rebuilds; slow CI runners need more than the default 5s
 
   test("a config change rebuilds everything; a broken config doesn't stop watching", async () => {
     await project(`{ brand: { hue: 250 } }`, { "src/a.html": `<p s="pad 8">a</p>` });
