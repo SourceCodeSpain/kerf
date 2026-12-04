@@ -365,8 +365,72 @@ export function compileHtml(
     return next;
   };
 
+  /** Is this element something Kerf can't see inside: a component, a custom element, a slot, or a tag with code in it? */
+  const opaque = (el: Element) => {
+    const tag = el.sourceCodeLocation?.startTag;
+    if (tag && /^<[A-Z]/.test(source.slice(tag.startOffset, tag.endOffset))) return true;
+    if (el.tagName === "slot" || el.tagName.includes("-")) return true;
+    return el.attrs.some((a) => a.name.startsWith("_")) || (!!tag && isCode(tag.startOffset, tag.endOffset));
+  };
+  const hasValue = (el: Element, name: string) => {
+    const a = attr(el, name);
+    return !!a && (!!a.value.trim() || isCodeAttr(el, a));
+  };
+  const hidden = (el: Element) => attr(el, "aria-hidden")?.value === "true" || !!attr(el, "hidden");
+  /** Does the element have a name a screen reader can announce (aria-label, title, text, an image's alt)? */
+  const named = (el: Element): boolean => {
+    if (opaque(el) || ["aria-label", "aria-labelledby", "title"].some((n) => hasValue(el, n))) return true;
+    if (el.tagName === "img" || (el.tagName === "input" && attr(el, "type")?.value === "image")) return hasValue(el, "alt");
+    if (el.tagName === "input") return hasValue(el, "value");
+    const kids = el.tagName === "template" && "content" in el ? (el as DefaultTreeAdapterMap["template"]).content.childNodes : el.childNodes;
+    return kids.some((k) => {
+      if (k.nodeName === "#text") return !!(k as DefaultTreeAdapterMap["textNode"]).value.trim();
+      if (!isElement(k) || hidden(k)) return false;
+      if (k.tagName === "svg") return opaque(k) || hasValue(k, "aria-label") || hasValue(k, "aria-labelledby") || k.childNodes.some((t) => isElement(t) && t.tagName === "title" && named(t));
+      return named(k);
+    });
+  };
+
+  /** Images, links and buttons need names; pages need a lang; headings shouldn't skip levels. */
+  const checkNames = () => {
+    let level = isDocument ? 0 : -1;
+    const walk = (node: Node) => {
+      if (isElement(node) && !opaque(node)) {
+        const el = node;
+        const at = el.sourceCodeLocation?.startTag ?? el.sourceCodeLocation;
+        const tag = el.tagName;
+        const type = attr(el, "type")?.value.toLowerCase();
+        const decorative = hidden(el) || ["presentation", "none"].includes(attr(el, "role")?.value ?? "");
+        const fail = (rule: Diagnostic["rule"], message: string, suggestion: string, severity: Diagnostic["severity"] = "error") =>
+          diagnostics.push({ rule, severity, ...where(at), message, suggestion });
+        if ((tag === "img" || (tag === "input" && type === "image")) && !decorative && !attr(el, "alt") && !named(el)) {
+          fail("names", `<${tag === "img" ? "img" : 'input type="image"'}> has no alt`, `alt="what it shows", or alt="" if it's decoration`);
+        } else if (tag === "a" && attr(el, "href") && !hidden(el) && !named(el)) {
+          fail("names", `link to ${attr(el, "href")!.value || "#"} has no name (a screen reader would read out the address)`, `text in it (visually-hidden if it shows only an icon), alt on its image, or aria-label`);
+        } else if ((tag === "button" || (tag === "input" && type === "button")) && !hidden(el) && !named(el)) {
+          fail("names", `<${tag === "button" ? "button" : 'input type="button"'}> has no name`, tag === "button" ? `text in it (visually-hidden if it shows only an icon), or aria-label` : `value="…"`);
+        } else if (tag === "html" && el.sourceCodeLocation && !hasValue(el, "lang")) {
+          fail("lang", `<html> has no lang: screen readers would guess the language`, `<html lang="en">`);
+        }
+        const h = /^h([1-6])$/.exec(tag);
+        if (h) {
+          const n = Number(h[1]);
+          if (level >= 0 && n > level + 1) {
+            fail("headings", level === 0 ? `the page starts at <${tag}>, not <h1>` : `<${tag}> after <h${level}> skips a level`, `<h${level + 1}>, and s="…" for its size`, "warning");
+          }
+          level = n;
+        }
+      }
+      if (isElement(node) && opaque(node)) return;
+      const kids = node.nodeName === "template" && "content" in node ? (node as DefaultTreeAdapterMap["template"]).content.childNodes : "childNodes" in node ? node.childNodes : [];
+      kids.forEach(walk);
+    };
+    walk(root as Node);
+  };
+
   visit(root as Node, start);
   checkFields();
+  checkNames();
 
   // k- classes written in template code (a PHP variable, a JSX condition, a
   // Vue :class): checked and included in the CSS, without the contrast check,

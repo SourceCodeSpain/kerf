@@ -11,7 +11,7 @@ You describe the system once: a brand hue, a spacing scale, a type scale, colour
 </main>
 ```
 
-It checks the work as it goes. Off-scale values, WCAG contrast failures (against the background each element actually sits on, in light and dark mode), buttons below the tap-target size and form fields without labels are build errors, with the file, the line and a fix:
+It checks the work as it goes. Off-scale values, WCAG contrast failures (against the background each element actually sits on, in light and dark mode), buttons below the tap-target size, form fields without labels, images without alt, links and buttons with no name and pages without `lang` are build errors (skipped heading levels are warnings), with the file, the line and a fix:
 
 ```
 ✗ src/index.html:2  pad 13 — not in space scale → nearest: 12 or 16
