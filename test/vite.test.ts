@@ -172,7 +172,8 @@ describe("vite dev server: components", () => {
 
       // An edit (as the watcher would deliver it) with an error and a new class.
       await writeFile(join(root, "App.jsx"), `export const A = () => <p s="pad 13 bold">x</p>;\n`);
-      await server.pluginContainer.transform(await read("App.jsx"), join(root, "App.jsx"));
+      // The id as Vite writes it: forward slashes, on Windows too.
+      await server.pluginContainer.transform(await read("App.jsx"), join(root, "App.jsx").replaceAll("\\", "/"));
       expect(sent).toContainEqual(expect.objectContaining({ type: "error", err: expect.objectContaining({ plugin: "kerf" }) }));
       const css = await server.transformRequest("/__kerf.css?direct");
       expect(css?.code).toContain(".k-weight-bold");
