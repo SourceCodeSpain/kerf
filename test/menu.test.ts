@@ -56,5 +56,13 @@ describe("menu", () => {
     expect(one(nav(`<ul id="menu" popover s="menu lg:row 24"></ul>`, `<button popovertarget="menu" s="md:hide">Menu</button>`)).found).toEqual([]);
     expect(one(nav(`<ul id="menu" popover s="menu"></ul>`, `<button popovertarget="menu">Menu</button>`)).found).toEqual([]);
     expect(one(nav(`<ul id="menu" popover s="menu"></ul>`, `<button popovertarget="menu"></button>`)).found.map((f) => f[3])).toEqual(["<button> has no name"]);
+
+    // A close button inside the menu, hidden by its list item from md: fine. It doesn't count as opening it.
+    const close = `<li s="md:hide"><button popovertarget="menu" popovertargetaction="hide" s="button">Close</button></li>`;
+    expect(one(nav(`<ul id="menu" popover s="menu md:row 24">${close}<li><a href="/a">A</a></li></ul>`)).found).toEqual([]);
+    expect(one(nav(`<ul id="menu" popover s="menu md:row 24">${close}</ul>`, "")).found.map((f) => f[3])).toEqual(["nothing in this file opens this menu"]);
+    expect(one(nav(`<ul id="menu" popover s="menu md:row 24"><li><button popovertarget="menu" popovertargetaction="hide">Close</button></li></ul>`)).found.map((f) => f[3])).toEqual([
+      "the menu button still shows from md, where the menu is already a row of links",
+    ]);
   });
 });

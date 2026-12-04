@@ -23,6 +23,8 @@ interface Context {
   hoverBg?: string;
   /** Inside a paragraph: a link here is part of a sentence. */
   inText?: boolean;
+  /** Breakpoints this element or an ancestor is hidden from (md:hide). */
+  hiddenAt?: string[];
 }
 
 interface Edit {
@@ -129,7 +131,14 @@ export function compileHtml(
     if (isElement(node)) {
       next = element(node, ctx);
       const target = attr(node, "popovertarget")?.value;
-      if (target) openers.push({ target, el: node, at: node.sourceCodeLocation?.startTag ?? node.sourceCodeLocation });
+      if (target) {
+        openers.push({
+          target,
+          action: attr(node, "popovertargetaction")?.value ?? "toggle",
+          hiddenAt: next.hiddenAt ?? [],
+          at: node.sourceCodeLocation?.startTag ?? node.sourceCodeLocation,
+        });
+      }
       if (node.tagName === "p" && !next.inText) next = { ...next, inText: true };
       const tag = node.sourceCodeLocation?.startTag;
       const tagSource = tag ? source.slice(tag.startOffset, tag.endOffset) : "";
@@ -218,9 +227,7 @@ export function compileHtml(
 
   /** Menus (popover panels) and the buttons that open them, checked after the walk. */
   const menus: Array<{ id?: string; inlineAt?: string; at: Loc }> = [];
-  const openers: Array<{ target: string; el: Element; at: Loc }> = [];
-  /** Breakpoints an element is hidden from (md:hide), for elements with s= or k- classes. */
-  const hiddenFrom = new Map<Element, string[]>();
+  const openers: Array<{ target: string; action: string; hiddenAt: string[]; at: Loc }> = [];
   const isDisplay = (p: string) => (DISPLAY_PROPS as readonly string[]).includes(p);
 
   /**
@@ -383,7 +390,6 @@ export function compileHtml(
         if (merged) edits.push({ start: classLoc.startOffset, end: classLoc.endOffset, text: merged });
       }
     }
-    hiddenFrom.set(el, items.flatMap((i) => (i.kind === "atom" && i.atom.prop === "hide" && i.bp ? [i.bp] : [])));
 
     // A link in a sentence needs more than colour to stand out (WCAG 1.4.1).
     const plain = items.find((i) => i.kind === "atom" && i.atom.prop === "no-underline");
@@ -506,6 +512,8 @@ export function compileHtml(
       }
     }
     next.hoverBg = hoverBg ?? parentHoverBg;
+    const hides = items.flatMap((i) => (i.kind === "atom" && i.atom.prop === "hide" && i.bp ? [i.bp] : []));
+    if (hides.length) next.hiddenAt = [...(ctx.hiddenAt ?? []), ...hides];
     return next;
   };
 
@@ -540,7 +548,8 @@ export function compileHtml(
     const order = sys.breakpoints.map((b) => b.name);
     for (const m of menus) {
       const mine = openers.filter((o) => m.id && o.target === m.id);
-      if (!mine.length) {
+      // A close button (popovertargetaction="hide") doesn't open it.
+      if (!mine.some((o) => o.action !== "hide")) {
         diagnostics.push({
           rule: "menus",
           severity: "warning",
@@ -551,7 +560,7 @@ export function compileHtml(
       }
       if (!m.inlineAt) continue;
       for (const o of mine) {
-        if (!(hiddenFrom.get(o.el) ?? []).some((bp) => order.indexOf(bp) <= order.indexOf(m.inlineAt!))) {
+        if (!o.hiddenAt.some((bp) => order.indexOf(bp) <= order.indexOf(m.inlineAt!))) {
           diagnostics.push({
             rule: "menus",
             severity: "warning",
