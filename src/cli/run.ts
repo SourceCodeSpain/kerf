@@ -32,6 +32,8 @@ Commands
   init     create kerf.config.js, AGENTS.md (if missing) and src/index.html (if src/ is missing)
   check    compile without writing; exit 1 on errors
   build    check, then write HTML, assets and the stylesheet to outDir
+  lsp      a language server for editors: diagnostics as you type,
+           s= completion, CSS on hover, quick fixes (stdin/stdout)
 
 Options
   -w, --watch       check or build again on every change (Ctrl+C to stop)
@@ -49,6 +51,8 @@ interface Args {
   force: boolean;
   watch: boolean;
   json: boolean;
+  /** lsp: talk over stdin/stdout (the only transport; editors pass it anyway). */
+  stdio?: boolean;
   help: boolean;
   version: boolean;
   unknown: string[];
@@ -65,6 +69,7 @@ export function parseArgs(argv: string[]): Args {
     else if (flag === "--force") args.force = true;
     else if (flag === "-w" || flag === "--watch") args.watch = true;
     else if (flag === "--json") args.json = true;
+    else if (flag === "--stdio") args.stdio = true;
     else if (flag === "-h" || flag === "--help") args.help = true;
     else if (flag === "-v" || flag === "--version") args.version = true;
     else if (!a.startsWith("-") && !args.command) args.command = a;
@@ -440,7 +445,8 @@ export async function run(argv: string[], io: Io): Promise<number> {
     io.out(USAGE);
     return args.help ? 0 : 1;
   }
-  if (args.unknown.length) {
+  // Editors add their own flags to a language server (--clientProcessId=…, --stdio).
+  if (args.unknown.length && args.command !== "lsp") {
     io.err(`unknown option${args.unknown.length > 1 ? "s" : ""}: ${args.unknown.join(" ")}\n\n${USAGE}`);
     return 1;
   }
@@ -458,8 +464,11 @@ export async function run(argv: string[], io: Io): Promise<number> {
         if (args.watch) return await watchProject(write, args, io);
         return (await checkOrBuild(write, args, io, await loadConfig(io.cwd, args.config))).code;
       }
+      case "lsp":
+        // Its own process for the editor's lifetime; nothing on stdout but the protocol.
+        return await (await import("../lsp/server.js")).serve();
       default: {
-        const near = closest(args.command, ["init", "check", "build"]);
+        const near = closest(args.command, ["init", "check", "build", "lsp"]);
         io.err(`unknown command "${args.command}"${near ? ` → did you mean "kerf ${near}"?` : ""}\n\n${USAGE}`);
         return 1;
       }

@@ -35,6 +35,7 @@ describe("arguments", () => {
     expect(parseArgs(["build", "--config=a.js"])).toMatchObject({ command: "build", config: "a.js" });
     expect(parseArgs(["init", "--hue", "45", "--force"])).toMatchObject({ command: "init", hue: "45", force: true });
     expect(parseArgs(["check", "--nope"]).unknown).toEqual(["--nope"]);
+    expect(parseArgs(["lsp", "--stdio", "--clientProcessId=42"])).toMatchObject({ command: "lsp", stdio: true, unknown: ["--clientProcessId=42"] });
   });
 
   test("help, version, unknown commands and options", async () => {

@@ -1,0 +1,62 @@
+{
+  "name": "kerf",
+  "displayName": "Kerf",
+  "description": "Kerf's checks as you type: off-scale values, contrast, missing labels and names. s= completion from your design system, the CSS on hover, and one-click fixes.",
+  "version": "0.1.0",
+  "publisher": "kerfcss",
+  "license": "MIT",
+  "icon": "icon.png",
+  "homepage": "https://kerfcss.dev/docs/tools/#editor",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SourceCodeSpain/kerf.git",
+    "directory": "editors/vscode"
+  },
+  "bugs": {
+    "url": "https://github.com/SourceCodeSpain/kerf/issues"
+  },
+  "engines": {
+    "vscode": "^1.91.0"
+  },
+  "categories": [
+    "Linters",
+    "Programming Languages"
+  ],
+  "keywords": [
+    "css",
+    "design system",
+    "accessibility",
+    "contrast",
+    "wcag"
+  ],
+  "activationEvents": [
+    "workspaceContains:**/kerf.config.{js,mjs}"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "kerf.restart",
+        "title": "Kerf: Restart"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --outfile=dist/extension.js --minify",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node test/run.mjs",
+    "package": "npm run build && vsce package --no-dependencies",
+    "publish": "npm run build && vsce publish --no-dependencies"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^12.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "@types/vscode": "~1.91.0",
+    "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^5"
+  }
+}

@@ -125,7 +125,12 @@ export type WriteCache = Map<string, string>;
 export async function runProject(
   cwd: string,
   loaded: LoadedConfig,
-  { write, cache }: { write: boolean; cache?: WriteCache },
+  { write, cache, read = (f) => readFile(f, "utf8") }: {
+    write: boolean;
+    cache?: WriteCache;
+    /** How to read a source file: the editor passes its unsaved buffers through this. */
+    read?: (file: string) => Promise<string>;
+  },
 ): Promise<ProjectResult> {
   const { config } = loaded;
   const paths = projectPaths(cwd, config);
@@ -153,10 +158,10 @@ export async function runProject(
   const other = files.filter((f) => formatOf(f) === undefined);
   const html = compiled.filter((f) => formatOf(f) === "html").length;
   const partials = new Map<string, { source: string; file: string }>();
-  for (const f of files.filter(partial)) partials.set(rel(f), { source: await readFile(f, "utf8"), file: display(cwd, f) });
+  for (const f of files.filter(partial)) partials.set(rel(f), { source: await read(f), file: display(cwd, f) });
 
   const sources: Array<SourceFile & { abs: string }> = await Promise.all(
-    compiled.map(async (f) => ({ path: display(cwd, f), source: await readFile(f, "utf8"), abs: f })),
+    compiled.map(async (f) => ({ path: display(cwd, f), source: await read(f), abs: f })),
   );
   const all = new Map([...partials, ...sources.map((s) => [rel(s.abs), { source: s.source, file: s.path }] as const)]);
   for (const s of sources) {
@@ -167,7 +172,7 @@ export async function runProject(
 
   // Your own stylesheets: checked against the system, copied as written.
   const stylesheets = await Promise.all(
-    other.filter((f) => f.toLowerCase().endsWith(".css")).map(async (f) => ({ path: display(cwd, f), source: await readFile(f, "utf8") })),
+    other.filter((f) => f.toLowerCase().endsWith(".css")).map(async (f) => ({ path: display(cwd, f), source: await read(f) })),
   );
   const result = compile(config, sources, display(cwd, loaded.path), stylesheets);
   const written: string[] = [];

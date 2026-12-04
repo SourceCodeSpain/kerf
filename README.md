@@ -30,6 +30,8 @@ npx kerf check --json   # diagnostics as JSON, for CI and AI agents
 
 `kerf init` also writes an `AGENTS.md`, so AI coding agents write `s=` and run the checks.
 
+In VS Code, the [Kerf extension](editors/vscode) shows the checks as you type, completes `s=` words from your config, shows the CSS on hover and fixes problems in one click. Other editors can use `kerf lsp`, a standard language server.
+
 With Vite:
 
 ```js

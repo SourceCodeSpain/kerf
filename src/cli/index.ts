@@ -23,6 +23,9 @@ run(process.argv.slice(2), {
 }).then(
   (code) => {
     process.exitCode = code;
+    // An editor may hold an IPC channel open as well as stdin: once the
+    // language server is told to exit, go.
+    if (argv[0] === "lsp") process.exit(code);
   },
   (e) => {
     process.stderr.write(`kerf: unexpected error\n${e instanceof Error ? e.stack : String(e)}\n`);

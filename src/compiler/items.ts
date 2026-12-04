@@ -238,7 +238,9 @@ export function parseS(value: string, sys: System): Parsed {
       const prevComponent = [...items].reverse().find((x) => x.kind === "component") as
         | Extract<Item, { kind: "component" }>
         | undefined;
-      const near = closest(t, vocabulary(sys, prevComponent?.name));
+      // fg-text-muted: text colours are the role alone.
+      const role = t.startsWith("fg-") && has(sys.theme.roles, t.slice(3)) ? t.slice(3) : undefined;
+      const near = role ?? closest(t, vocabulary(sys, prevComponent?.name));
       problems.push({ message: `unknown "${where}${t}"`, suggestion: near && `${where}${near}` });
       // "pdd 16": the number belongs to the typo, so don't report it as stray too.
       if (tokens[i + 1] !== undefined && isNumber(tokens[i + 1]!)) i++;
