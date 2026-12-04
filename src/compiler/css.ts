@@ -37,10 +37,11 @@ export interface Usage {
   tables: boolean;
   /** Markup has <summary> (in <details>). */
   disclosures: boolean;
+  dialogs: boolean;
 }
 
 export function emptyUsage(): Usage {
-  return { components: new Map(), atoms: new Map(), responsive: new Map(), hover: new Map(), menuInline: new Map(), fields: false, code: false, tables: false, disclosures: false };
+  return { components: new Map(), atoms: new Map(), responsive: new Map(), hover: new Map(), menuInline: new Map(), fields: false, code: false, tables: false, disclosures: false, dialogs: false };
 }
 
 /** Record a utility: at a breakpoint, on hover, or everywhere. */
@@ -73,6 +74,7 @@ export function mergeUsage(usages: Iterable<Usage>): Usage {
     out.code ||= u.code;
     out.tables ||= u.tables;
     out.disclosures ||= u.disclosures;
+    out.dialogs ||= u.dialogs;
     for (const [bp, atoms] of u.responsive) {
       const map = out.responsive.get(bp) ?? new Map<string, Atom>();
       for (const [k, a] of atoms) map.set(k, a);
@@ -185,6 +187,9 @@ export function atomDeclarations(a: Atom, sys: System): string[] {
       if (s.tracking) decls.push(`letter-spacing: ${s.tracking}em`);
       return decls;
     }
+    case "prose":
+      // The container itself; what's inside is styled by proseRules.
+      return ["overflow-wrap: break-word"];
     case "menu":
       // The open panel: full width across the top of the screen, above the
       // page (popover's top layer), scrolling if the links don't fit. Its
@@ -229,6 +234,8 @@ export function atomDeclarations(a: Atom, sys: System): string[] {
       return ["font-family: var(--k-font-mono)"];
     case "no-underline":
       return ["text-decoration: none"];
+    case "shadow":
+      return [`box-shadow: var(--k-shadow-${a.value})`];
     case "ratio":
       return [`aspect-ratio: ${a.value.replace(":", " / ")}`];
     case "cover":
@@ -290,8 +297,23 @@ function usedShades(usage: Usage, sys: System): Map<string, Set<number>> {
   return shades;
 }
 
+/**
+ * Shadows, tinted with the darkest neutral (the brand hue, faintly) rather
+ * than grey, and stronger in dark mode, where a faint one disappears.
+ */
+function shadowVariables(mode: Mode, sys: System): string[] {
+  const tint = sys.theme.palettes.neutral ? resolveColor("neutral.950", sys.theme.palettes).css : "rgb(0 0 0)";
+  const c = (alpha: number) => tint.replace(/\)$/, ` / ${mode === "dark" ? Math.min(1, alpha * 3) : alpha})`);
+  return [
+    `--k-shadow-1: 0 1px 2px ${c(0.08)}, 0 1px 3px ${c(0.06)}`,
+    `--k-shadow-2: 0 2px 4px ${c(0.06)}, 0 6px 16px ${c(0.1)}`,
+    `--k-shadow-3: 0 4px 8px ${c(0.06)}, 0 16px 40px ${c(0.16)}`,
+  ];
+}
+
 function rootVariables(mode: Mode, sys: System, shades: Map<string, Set<number>>): string[] {
   const vars = Object.entries(sys.theme.roles).map(([name, c]) => `--k-${name}: ${c[mode].css}`);
+  vars.push(...shadowVariables(mode, sys));
   for (const [r, counts] of shades) {
     for (const n of [...counts].sort((a, b) => a - b)) {
       const ref = stateRef(sys.theme.roles[r]![mode].ref, mode, n);
@@ -333,6 +355,22 @@ function componentRules(name: string, variant: string | undefined, sys: System):
     }
   }
   return out.filter(Boolean);
+}
+
+/**
+ * A disabled interactive component: muted text on the raised surface (a
+ * pair the config check covers), no hover change, a not-allowed cursor.
+ * aria-disabled covers links, which have no disabled attribute.
+ */
+function disabledRule(name: string, sys: System): string {
+  const r = (role: string, fallback: string) => (has(sys.theme.roles, role) ? `var(--k-${role})` : fallback);
+  const sel = `.k-${name}:is(:disabled, [aria-disabled="true"])`;
+  return rule(`${sel},\n${sel}:hover,\n${sel}:active`, [
+    `background-color: ${r("surface-raised", "transparent")}`,
+    `color: ${r("text-muted", "inherit")}`,
+    `border-color: ${r("border", "currentColor")}`,
+    "cursor: not-allowed",
+  ]);
 }
 
 /** Inputs that are text boxes (not checkboxes, buttons, pickers…). */
@@ -418,6 +456,74 @@ function disclosureRules(sys: System, ring: string): string[] {
   ];
 }
 
+/**
+ * Dialogs: a raised panel on the page's surface, centred by the browser,
+ * never wider than the screen, with a dimmed page behind it when modal.
+ */
+function dialogRules(sys: System): string[] {
+  const r = (role: string, fallback: string) => (has(sys.theme.roles, role) ? `var(--k-${role})` : fallback);
+  return [
+    rule(":where(dialog)", [
+      `background: ${r("surface", "Canvas")}`,
+      `color: ${r("text", "CanvasText")}`,
+      `border: 1px solid ${r("border", "transparent")}`,
+      "border-radius: var(--k-radius)",
+      "box-shadow: var(--k-shadow-3)",
+      `padding: ${rem(24)}`,
+      `max-width: min(${rem(560)}, 100% - ${rem(32)})`,
+      `max-height: calc(100% - ${rem(32)})`,
+      "overflow: auto",
+    ]),
+    rule(":where(dialog)::backdrop", ["background: rgb(0 0 0 / 0.5)"]),
+    // A layout on the dialog (s="stack 16") would show it while it's closed.
+    rule("dialog:not([open])", ["display: none !important"]),
+    // Centred by the browser's margin: auto, which a parent's stack would zero.
+    rule("dialog:modal", ["margin: auto"]),
+  ];
+}
+
+/**
+ * Everything inside a prose container, for content that can't carry s=
+ * (Markdown, a CMS): headings on the text scale, spacing on the space scale,
+ * colours from roles. All at zero specificity, so s= inside still wins.
+ */
+function proseRules(sys: System): string[] {
+  const p = (sel: string) => `:where(.k-prose) ${sel}`;
+  const steps = [...sys.text.values()];
+  const base = steps.indexOf(sys.baseStep);
+  const step = (up: number) => steps[Math.min(steps.length - 1, Math.max(0, base + up))]!;
+  const heading = (s: TextStep, weight: number) => {
+    const decls = [`font-size: ${fontSize(s)}`, `line-height: ${s.lineHeight}`, `font-weight: ${weight}`];
+    if (s.tracking) decls.push(`letter-spacing: ${s.tracking}em`);
+    return decls;
+  };
+  const r = (role: string, fallback: string) => (has(sys.theme.roles, role) ? `var(--k-${role})` : fallback);
+  return [
+    rule(p("> *"), ["margin-block: 0"]),
+    rule(p("> * + *"), [`margin-block-start: ${rem(16)}`]),
+    // More room above a heading than below it: it belongs to what follows.
+    rule(p("> * + :where(h1, h2, h3, h4, h5, h6)"), [`margin-block-start: ${rem(40)}`]),
+    rule(p("> :where(h1, h2, h3, h4, h5, h6) + *"), [`margin-block-start: ${rem(12)}`]),
+    rule(p(":where(h1)"), heading(step(4), 700)),
+    rule(p(":where(h2)"), heading(step(2), 700)),
+    rule(p(":where(h3)"), heading(step(1), 600)),
+    rule(p(":where(h4, h5, h6)"), heading(step(0), 600)),
+    rule(p(":where(ul, ol)"), [`padding-inline-start: ${rem(24)}`]),
+    rule(p(":where(li + li, li > ul, li > ol)"), [`margin-block-start: ${rem(4)}`]),
+    rule(p(":where(blockquote)"), [
+      "margin-inline: 0",
+      `padding-inline-start: ${rem(16)}`,
+      `border-inline-start: 3px solid ${r("border", "currentColor")}`,
+      `color: ${r("text-muted", "inherit")}`,
+    ]),
+    rule(p(":where(hr)"), ["border: 0", `border-block-start: 1px solid ${r("border", "currentColor")}`, `margin-block: ${rem(32)}`]),
+    rule(p(":where(img, video)"), ["border-radius: var(--k-radius)"]),
+    rule(p(":where(figcaption)"), [`margin-block-start: ${rem(8)}`, `font-size: ${fontSize(step(-1))}`, `color: ${r("text-muted", "inherit")}`]),
+    rule(p(":where(dt)"), ["font-weight: 600"]),
+    rule(p(":where(dd)"), [`margin-inline-start: ${rem(16)}`]),
+  ];
+}
+
 /** Tables: collapsed borders, start-aligned cells, a rule under each row. */
 function tableRules(): string[] {
   return [
@@ -462,6 +568,7 @@ function ratioOrder(value: string): number {
 }
 
 export function buildCss(usage: Usage, sys: System): string {
+  const usesProse = usage.atoms.has("k-prose");
   const ring = has(sys.theme.roles, "accent") ? "var(--k-accent)" : "var(--k-text)";
   const shades = usedShades(usage, sys);
   const dark = rootVariables("dark", sys, shades);
@@ -479,6 +586,14 @@ export function buildCss(usage: Usage, sys: System): string {
     rule(':root[data-theme="light"]', ["color-scheme: light"]),
     rule(':root[data-theme="dark"]', ["color-scheme: dark", ...dark]),
     rule(":where(*, ::before, ::after)", ["box-sizing: border-box"]),
+    // Less motion when asked for (WCAG 2.3.3), in your own CSS too: animations
+    // and transitions finish at once, scrolling jumps instead of gliding.
+    `@media (prefers-reduced-motion: reduce) {\n${rule("*, ::before, ::after", [
+      "animation-duration: 0.01ms !important",
+      "animation-iteration-count: 1 !important",
+      "transition-duration: 0.01ms !important",
+      "scroll-behavior: auto !important",
+    ]).replace(/^(?=.)/gm, "  ")}\n}`,
     rule(":where(body)", [
       // The UA's 8px body margin would make a `screen` page scroll by 16px.
       "margin: 0",
@@ -514,9 +629,12 @@ export function buildCss(usage: Usage, sys: System): string {
     // A figure's 40px side indent would squeeze its image in any layout; space comes from stack and gap.
     rule(":where(figure)", ["margin-inline: 0"]),
     ...(usage.fields ? fieldRules(sys) : []),
-    ...(usage.code ? codeRules(sys) : []),
-    ...(usage.tables ? tableRules() : []),
+    // Prose content arrives at runtime, so its code and tables are styled too.
+    ...(usage.code || usesProse ? codeRules(sys) : []),
+    ...(usage.tables || usesProse ? tableRules() : []),
+    ...(usesProse ? proseRules(sys) : []),
     ...(usage.disclosures ? disclosureRules(sys, ring) : []),
+    ...(usage.dialogs ? dialogRules(sys) : []),
   ].filter(Boolean);
 
   // --k-align must not inherit: a row inside an "align start" stack keeps
@@ -524,7 +642,8 @@ export function buildCss(usage: Usage, sys: System): string {
   const usesAlign = [usage.atoms, ...usage.responsive.values()].some((m) => [...m.values()].some((a) => a.prop === "align"));
   if (usesAlign) blocks.unshift(`@property --k-align {\n  syntax: "*";\n  inherits: false;\n}`);
 
-  // Components in config order; each base before its variants.
+  // Components in config order; each base before its variants, then the
+  // disabled state, which wins over every variant and its hover.
   for (const name of Object.keys(sys.components)) {
     const variants = usage.components.get(name);
     if (!variants) continue;
@@ -532,6 +651,7 @@ export function buildCss(usage: Usage, sys: System): string {
     for (const v of Object.keys(sys.components[name]!.variants ?? {})) {
       if (variants.has(v)) blocks.push(...componentRules(name, v, sys));
     }
+    if (sys.components[name]!.interactive) blocks.push(disabledRule(name, sys));
   }
 
   // Utilities last so they override components; ordered by prop, then value.
@@ -600,6 +720,19 @@ export function buildCss(usage: Usage, sys: System): string {
     }
     blocks.push(...focus);
     blocks.push(`@media (hover: hover) {\n${pointer.join("\n\n").replace(/^(?=.)/gm, "  ")}\n}`);
+  }
+
+  // State changes fade in, for people who haven't asked for less motion.
+  const fading = [
+    ...[...usage.hover.values()].map((a) => `.${atomClass(a, "hover")}`),
+    ...[...usage.components.keys()].filter((n) => sys.components[n]?.interactive).map((n) => `.k-${n}`),
+  ];
+  if (fading.length) {
+    const decl = rule(`:where(${[...new Set(fading)].join(", ")})`, [
+      "transition-property: color, background-color, border-color, box-shadow, border-radius",
+      "transition-duration: 0.15s",
+    ]);
+    blocks.push(`@media (prefers-reduced-motion: no-preference) {\n${decl.replace(/^(?=.)/gm, "  ")}\n}`);
   }
 
   // Breakpoints last, smallest first: mobile-first, so wider screens win.

@@ -80,6 +80,15 @@ describe("kerf init", () => {
     expect(existsSync(join(cwd, "src/index.html"))).toBe(false);
   });
 
+  test("writes AGENTS.md for AI coding agents, and leaves an existing one alone", async () => {
+    expect(await kerf("init")).toBe(0);
+    expect(await read("AGENTS.md")).toContain("npx kerf check --json");
+    await writeFile(join(cwd, "AGENTS.md"), "mine");
+    expect(await kerf("init", "--force")).toBe(0);
+    expect(await read("AGENTS.md")).toBe("mine");
+    expect(out.join("\n")).toContain("AGENTS.md exists");
+  });
+
   test("rejects a bad hue", async () => {
     expect(await kerf("init", "--hue", "400")).toBe(1);
     expect(existsSync(join(cwd, "kerf.config.js"))).toBe(false);
@@ -95,6 +104,26 @@ describe("kerf check / build", () => {
     expect(await kerf("check")).toBe(1);
     expect(err.join("\n")).toContain("✗ src/a.html:2  pad 13 — not in space scale → nearest: 12 or 16");
     expect(err.at(-1)).toContain("1 HTML file, 1 error");
+  });
+
+  test("--json prints one result an agent can read", async () => {
+    await project(undefined, { "src/a.html": bad });
+    expect(await kerf("check", "--json")).toBe(1);
+    expect(err).toEqual([]);
+    const r = JSON.parse(out.join(""));
+    expect(r).toMatchObject({ ok: false, command: "check", errors: 1, warnings: 0 });
+    expect(r.diagnostics[0]).toMatchObject({ line: 2, rule: "syntax", severity: "error", message: "pad 13 — not in space scale", suggestion: "nearest: 12 or 16" });
+    expect(r.diagnostics[0].file).toMatch(/src[\\/]a\.html$/);
+  });
+
+  test("build --json lists what it wrote; --json with --watch is refused", async () => {
+    await project(undefined, { "src/b.html": good });
+    expect(await kerf("build", "--json")).toBe(0);
+    const r = JSON.parse(out.join(""));
+    expect(r).toMatchObject({ ok: true, command: "build", errors: 0, diagnostics: [] });
+    expect(r.written.length).toBeGreaterThan(0);
+    expect(await kerf("build", "--json", "--watch")).toBe(1);
+    expect(err.at(-1)).toContain("--json can't be used with --watch");
   });
 
   test("build with errors writes nothing", async () => {

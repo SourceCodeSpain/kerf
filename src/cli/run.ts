@@ -29,12 +29,13 @@ export interface Io {
 const USAGE = `kerf <command> [options]
 
 Commands
-  init     create kerf.config.js (and src/index.html if src/ is missing)
+  init     create kerf.config.js, AGENTS.md (if missing) and src/index.html (if src/ is missing)
   check    compile without writing; exit 1 on errors
   build    check, then write HTML, assets and the stylesheet to outDir
 
 Options
   -w, --watch       check or build again on every change (Ctrl+C to stop)
+  --json            check, build: print the result as JSON (for CI and agents)
   --config <file>   config file (default: kerf.config.js)
   --hue <0-360>     brand hue for init (default 250)
   --force           init: overwrite an existing config
@@ -47,13 +48,14 @@ interface Args {
   hue?: string;
   force: boolean;
   watch: boolean;
+  json: boolean;
   help: boolean;
   version: boolean;
   unknown: string[];
 }
 
 export function parseArgs(argv: string[]): Args {
-  const args: Args = { force: false, watch: false, help: false, version: false, unknown: [] };
+  const args: Args = { force: false, watch: false, json: false, help: false, version: false, unknown: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     const [flag, inline] = a.startsWith("--") && a.includes("=") ? [a.slice(0, a.indexOf("=")), a.slice(a.indexOf("=") + 1)] : [a, undefined];
@@ -62,6 +64,7 @@ export function parseArgs(argv: string[]): Args {
     else if (flag === "--hue") args.hue = value();
     else if (flag === "--force") args.force = true;
     else if (flag === "-w" || flag === "--watch") args.watch = true;
+    else if (flag === "--json") args.json = true;
     else if (flag === "-h" || flag === "--help") args.help = true;
     else if (flag === "-v" || flag === "--version") args.version = true;
     else if (!a.startsWith("-") && !args.command) args.command = a;
@@ -119,6 +122,46 @@ export default defineConfig({
 });
 `;
 
+/** For AI coding agents (Codex, Claude Code, Cursor…), which read AGENTS.md. */
+export const agentsTemplate = `# Styling with Kerf
+
+This project styles markup with Kerf (https://kerfcss.dev/docs/). Write \`s="…"\`
+with words from the design system in kerf.config; Kerf turns them into classes
+and checks the design system and accessibility at build time.
+
+\`\`\`html
+<main s="max 1024 pad 24 stack 16 md:grid 3">
+  <a href="/start" s="button primary">Start</a>
+  <p s="text-muted">No account needed.</p>
+</main>
+\`\`\`
+
+## After every change
+
+Run \`npx kerf check --json\` and fix every diagnostic before you finish. Each has
+the file, the line, a message and usually a \`suggestion\`: apply it rather than
+working around the check. Errors fail the build; warnings should be fixed too.
+
+## Rules
+
+- Spacing, widths and text sizes come from the scales in the config: an
+  off-scale value (\`pad 13\`) is an error. Colours are roles (\`text-muted\`,
+  \`bg-accent\`), never hex.
+- Don't write inline styles or hand-written \`k-\` classes; use \`s=\`.
+- Layout: \`stack N\`, \`row N\`, \`grid N\`, \`max N\`, \`align\`, \`justify\`;
+  breakpoints as prefixes (\`md:row 24\`), phones first.
+- Images need \`alt\`, \`width\` and \`height\`; \`ratio 16:9 cover round\` shapes them.
+- Links and buttons need a name; form fields need a label; pages need \`lang\`.
+- \`hover:\` changes colours, corners and shadows only. \`menu\` makes a phone
+  menu with \`popover\`. \`prose\` styles content from Markdown or a CMS.
+- A \`<dialog>\` needs \`aria-labelledby\` and a close button
+  (\`<form method="dialog"><button>Close</button></form>\`).
+- Your own CSS goes in a .css file using the variables (\`var(--k-space-16)\`,
+  \`var(--k-text-lg)\`, \`var(--k-text-muted)\`); it is checked too.
+
+Docs: https://kerfcss.dev/docs/ · Summary for agents: https://kerfcss.dev/llms.txt
+`;
+
 export const pageTemplate = `<!doctype html>
 <html lang="en">
 <head>
@@ -174,6 +217,15 @@ async function init(args: Args, io: Io): Promise<number> {
   await writeFile(path, configTemplate(hue));
   io.out(`${c.green("✓")} wrote ${display(io.cwd, path)}`);
 
+  // Instructions for AI coding agents; an existing AGENTS.md is the project's own.
+  const agents = join(io.cwd, "AGENTS.md");
+  if (!existsSync(agents)) {
+    await writeFile(agents, agentsTemplate);
+    io.out(`${c.green("✓")} wrote AGENTS.md (for AI coding agents)`);
+  } else {
+    io.out(c.dim(`AGENTS.md exists: add Kerf's section from https://kerfcss.dev/llms.txt if you use AI agents`));
+  }
+
   const src = join(io.cwd, DEFAULTS.input);
   if (!existsSync(src)) {
     await mkdir(src, { recursive: true });
@@ -194,6 +246,25 @@ async function checkOrBuild(write: boolean, args: Args, io: Io, loaded: LoadedCo
   const c = paint(io);
   const { result, paths, counts, written, changed } = await runProject(io.cwd, loaded, { write, cache });
   const { errors, warnings } = countBySeverity(result.diagnostics);
+
+  // One JSON object on stdout: what an agent or a CI step reads instead of the text.
+  if (args.json) {
+    io.out(
+      JSON.stringify(
+        {
+          ok: !errors,
+          command: write ? "build" : "check",
+          errors,
+          warnings,
+          diagnostics: result.diagnostics.map(({ file, line, rule, severity, message, suggestion }) => ({ file, line, rule, severity, message, suggestion })),
+          ...(write && !errors ? { outDir: display(io.cwd, paths.outDir), css: display(io.cwd, paths.css), written: written.map((f) => display(io.cwd, f)) } : {}),
+        },
+        null,
+        2,
+      ),
+    );
+    return errors ? { code: 1 } : { code: 0, written };
+  }
 
   if (result.diagnostics.length) {
     const text = formatDiagnostics(result.diagnostics)
@@ -380,6 +451,10 @@ export async function run(argv: string[], io: Io): Promise<number> {
       case "check":
       case "build": {
         const write = args.command === "build";
+        if (args.json && args.watch) {
+          io.err("--json can't be used with --watch: it prints one result");
+          return 1;
+        }
         if (args.watch) return await watchProject(write, args, io);
         return (await checkOrBuild(write, args, io, await loadConfig(io.cwd, args.config))).code;
       }
@@ -391,7 +466,8 @@ export async function run(argv: string[], io: Io): Promise<number> {
     }
   } catch (e) {
     if (e instanceof ProjectError) {
-      io.err(`${paint(io).red("✗")} ${e.message}`);
+      if (args.json) io.out(JSON.stringify({ ok: false, error: e.message }, null, 2));
+      else io.err(`${paint(io).red("✗")} ${e.message}`);
       return 1;
     }
     throw e;

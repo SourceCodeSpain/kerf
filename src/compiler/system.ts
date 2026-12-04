@@ -25,9 +25,10 @@ export type Weight = keyof typeof WEIGHTS;
  * image or video fills the shape `ratio` gives it), `no-underline` (for
  * links that stand on their own, such as a card; not links in a sentence),
  * `menu` (a popover panel of links on small screens, opened by a button with
- * popovertarget; an ordinary layout from the breakpoint that gives it one).
+ * popovertarget; an ordinary layout from the breakpoint that gives it one),
+ * `prose` (styles everything inside: content from Markdown or a CMS).
  */
-export const FLAGS = ["menu", "screen", "center", "measure", "scroll", "sticky", "mono", "no-underline", "cover", "contain", "show", "hide", "visually-hidden"] as const;
+export const FLAGS = ["menu", "prose", "screen", "center", "measure", "scroll", "sticky", "mono", "no-underline", "cover", "contain", "show", "hide", "visually-hidden"] as const;
 export type Flag = (typeof FLAGS)[number];
 export const isFlag = (p: string): p is Flag => (FLAGS as readonly string[]).includes(p);
 
@@ -36,8 +37,11 @@ export const MAX_COLUMNS = 12;
 export const GRID_PROPS = ["grid", "span"] as const;
 export type GridProp = (typeof GRID_PROPS)[number];
 
-/** Props that take a number: spacing, widths (`max 1024`) and grid columns. */
-export const NUMBER_PROPS = [...SPACE_PROPS, "max", ...GRID_PROPS] as const;
+/** `shadow 1` (a hint of lift) to `shadow 3` (a panel floating over the page). */
+export const SHADOWS = [1, 2, 3] as const;
+
+/** Props that take a number: spacing, widths (`max 1024`), grid columns and shadows. */
+export const NUMBER_PROPS = [...SPACE_PROPS, "max", ...GRID_PROPS, "shadow"] as const;
 export type NumberProp = (typeof NUMBER_PROPS)[number];
 
 /** Words that set display: on a menu they only belong at a breakpoint. */
@@ -85,7 +89,7 @@ export type Round = (typeof ROUNDS)[number];
  * `hover:` changes only these: colours, and corners. Anything that changes
  * size or position would make the page jump under the pointer.
  */
-export const HOVER_PROPS = ["fg", "bg", "border", "border-t", "border-b", "round"] as const;
+export const HOVER_PROPS = ["fg", "bg", "border", "border-t", "border-b", "round", "shadow"] as const;
 export const HOVER = "hover";
 
 /** Props that take a colour role: text, background, and borders (all sides, top, bottom). */
@@ -102,6 +106,7 @@ export type Atom =
   | { prop: "weight"; value: Weight }
   | { prop: ColourProp; value: string }
   | { prop: "ratio"; value: string }
+  | { prop: "shadow"; value: number }
   | { prop: "round"; value: Round };
 export type Prop = Atom["prop"];
 /**
@@ -111,6 +116,7 @@ export type Prop = Atom["prop"];
  */
 export const PROPS: readonly Prop[] = [
   "menu",
+  "prose",
   "screen",
   "center",
   "measure",
@@ -134,6 +140,7 @@ export const PROPS: readonly Prop[] = [
   "cover",
   "contain",
   "round",
+  "shadow",
   "show",
   "hide",
   "visually-hidden",
@@ -290,6 +297,13 @@ export function validateAtom(prop: Prop, value: unknown, sys: System): Atom | Pr
       return { message: `${prop} ${n} — not in space scale`, suggestion: nearestInScale(n, sys.space) };
     }
     return { prop: prop as SpaceProp, value: n };
+  }
+  if (prop === "shadow") {
+    const n = typeof value === "number" ? value : Number(value);
+    if (!(SHADOWS as readonly number[]).includes(n)) {
+      return { message: `shadow needs 1, 2 or 3${value === undefined ? "" : ` (got ${value})`}`, suggestion: value === undefined ? "shadow 1" : undefined };
+    }
+    return { prop, value: n };
   }
   if (prop === "ratio") {
     const m = RATIO.exec(String(value ?? ""));

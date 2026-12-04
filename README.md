@@ -25,7 +25,10 @@ npm install --save-dev @kerfcss/kerf
 npx kerf init
 npx kerf build          # src/ → dist/, with dist/kerf.css
 npx kerf build --watch
+npx kerf check --json   # diagnostics as JSON, for CI and AI agents
 ```
+
+`kerf init` also writes an `AGENTS.md`, so AI coding agents write `s=` and run the checks.
 
 With Vite:
 
@@ -39,7 +42,11 @@ Your own CSS can use the same scales (`var(--k-space-16)`, `var(--k-text-lg)`, `
 
 `menu` turns a list of links into a panel a button opens on phones and a row from a breakpoint up, with the browser's `popover` and no JavaScript.
 
-`hover:` changes a colour or `round` on hover and keyboard focus (`s="card hover:bg-surface-raised"`), and its contrast is checked too.
+`hover:` changes a colour, `round` or `shadow` on hover and keyboard focus (`s="card hover:shadow 2"`), and its contrast is checked too. Changes ease in over 0.15s, and not at all for people who ask for reduced motion.
+
+`prose` styles everything inside it, for content from Markdown or a CMS that can't carry `s=`: headings on your text scale, spacing on your space scale, quotes, lists, code and tables.
+
+`<dialog>` gets a panel and a dimmed backdrop; a dialog with no name is an error, and one with no close button a warning. Disabled buttons (`disabled` or `aria-disabled="true"`) look disabled, and `disabled` on a link, where it does nothing, is an error.
 
 Images get a shape with `ratio 16:9`, fill it with `cover` or `contain`, and round with `round` (the brand radius) or `round full`.
 

@@ -10,7 +10,7 @@ const one = (source: string, path = "page.html", cfg: KerfConfig = config) => {
     found: r.diagnostics.map((d) => [d.line, d.rule, d.severity, d.message, d.suggestion]),
   };
 };
-const ONLY = "hover: changes colours and round only (fg, bg, border, border-t, border-b, round): size and position would make the page jump under the pointer";
+const ONLY = "hover: changes colours, corners and shadows only (fg, bg, border, border-t, border-b, round, shadow): size and position would make the page jump under the pointer";
 
 describe("hover: words", () => {
   test("colours and round change on hover and on keyboard focus", () => {

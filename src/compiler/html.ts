@@ -163,6 +163,12 @@ export function compileHtml(
       if (!component && ["pre", "code", "kbd", "samp"].includes(node.tagName)) usage.code = true;
       if (!component && node.tagName === "table") usage.tables = true;
       if (!component && node.tagName === "summary") usage.disclosures = true;
+      if (!component && node.tagName === "dialog") {
+        usage.dialogs = true;
+        // A dialog is its own panel on the surface, wherever it sits in the page.
+        // Its own s= colours, if any, changed next from ctx.
+        if (next.bg === ctx.bg && has(sys.theme.roles, "surface")) next = { ...next, bg: "surface", fg: next.fg === ctx.fg ? "text" : next.fg };
+      }
       if (!component && isField(node)) {
         usage.fields = true;
         fields.push({ el: node, at: tag, inLabel, unknown: spread });
@@ -484,6 +490,17 @@ export function compileHtml(
       }
     }
 
+    // Prose: quotes and captions in text-muted, links in text-link, on this background.
+    // Surfaces are covered by the config check.
+    if (atoms.has("prose") && !next.bg.startsWith("surface")) {
+      const large = isLargeText(next.px, next.weight);
+      for (const [role, what] of [["text-muted", "its quotes and captions"], ["text-link", "its links"]] as const) {
+        if (!has(sys.theme.roles, role)) continue;
+        const d = checkPair(role, next.bg, sys.theme, { level: sys.level, large });
+        if (d) diagnostics.push({ ...d, ...where(line), message: `prose: ${what} — ${d.message}`, suggestion: "prose on a surface (bg-surface or bg-surface-raised)" });
+      }
+    }
+
     // Hover: the element's own hover colours, or its own text on a parent's hover background.
     const large = isLargeText(next.px, next.weight);
     if (hoverFg || hoverBg) {
@@ -593,6 +610,25 @@ export function compileHtml(
           fail("names", `<${tag === "button" ? "button" : 'input type="button"'}> has no name`, tag === "button" ? `text in it (visually-hidden if it shows only an icon), or aria-label` : `value="…"`);
         } else if (tag === "html" && el.sourceCodeLocation && !hasValue(el, "lang")) {
           fail("lang", `<html> has no lang: screen readers would guess the language`, `<html lang="en">`);
+        }
+        if (tag === "dialog" && !hidden(el)) {
+          if (!["aria-label", "aria-labelledby"].some((n) => hasValue(el, n))) {
+            fail("dialogs", "<dialog> has no name: a screen reader announces it when it opens", `aria-labelledby="its heading's id"`);
+          }
+          const closes = (n: Node): boolean => {
+            if (!isElement(n)) return false;
+            if (n.tagName === "form" && attr(n, "method")?.value.toLowerCase() === "dialog") return true;
+            if (n.tagName === "button" && ["close", "request-close"].includes(attr(n, "command")?.value ?? "")) return true;
+            if (n.tagName === "button" && attr(n, "formmethod")?.value.toLowerCase() === "dialog") return true;
+            return ("childNodes" in n ? n.childNodes : []).some(closes);
+          };
+          if (!el.childNodes.some(closes)) {
+            fail("dialogs", "<dialog> has no close button: Escape works, but touch and mouse users need one", `<form method="dialog"><button>Close</button></form>`, "warning");
+          }
+        }
+        // Links have no disabled state: the attribute does nothing, and the link still works.
+        if (tag === "a" && attr(el, "disabled")) {
+          fail("links", "disabled does nothing on a link: it can still be clicked and followed", `aria-disabled="true" and no href, or a <button disabled>`);
         }
         // Without both, the browser can't reserve the image's space before it
         // loads, so the page jumps (layout shift, a Core Web Vital).

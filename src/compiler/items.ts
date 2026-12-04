@@ -65,7 +65,7 @@ function vocabulary(sys: System, component?: string): string[] {
 
 const hasBreakpoint = (sys: System, name: string) => sys.breakpoints.some((b) => b.name === name);
 const isHoverProp = (p: Prop) => (HOVER_PROPS as readonly string[]).includes(p);
-const HOVER_ONLY = `hover: changes colours and round only (${HOVER_PROPS.join(", ")}): size and position would make the page jump under the pointer`;
+const HOVER_ONLY = `hover: changes colours, corners and shadows only (${HOVER_PROPS.join(", ")}): size and position would make the page jump under the pointer`;
 
 /**
  * Parse an `s=` value: whitespace-separated items.
@@ -88,6 +88,7 @@ const HOVER_ONLY = `hover: changes colours and round only (${HOVER_PROPS.join(",
  *   md:row 24  lg:3xl   from a breakpoint up (layout, spacing and type only)
  *   hover:bg-accent     on hover and keyboard focus (colours and round only)
  *   menu md:row 24      a popover panel of links; a row from md up
+ *   prose               everything inside on the system: Markdown, CMS content
  */
 export function parseS(value: string, sys: System): Parsed {
   const tokens = value.trim().split(/\s+/).filter(Boolean);
@@ -150,6 +151,10 @@ export function parseS(value: string, sys: System): Parsed {
     const atom = (prop: Prop, v: unknown) => {
       if (state && !isHoverProp(prop)) {
         problems.push({ message: `${where}${tokens[i]!.slice(colon + 1)} — ${HOVER_ONLY}` });
+        return;
+      }
+      if (bp && prop === "prose") {
+        problems.push({ message: `${where}prose — prose can't change by breakpoint: it styles everything inside at every width`, suggestion: "prose" });
         return;
       }
       if (bp && prop === "menu") {
