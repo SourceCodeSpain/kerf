@@ -1,6 +1,6 @@
 import type { KerfConfig } from "../config/index.js";
 import type { Diagnostic } from "../diagnostics.js";
-import { buildCss, emptyUsage } from "./css.js";
+import { buildCss, cssVars, emptyUsage } from "./css.js";
 import { formatOf } from "./formats.js";
 import { compileHtml, type Locate } from "./html.js";
 import { buildSystem } from "./system.js";
@@ -52,7 +52,10 @@ export function compile(
     diagnostics.push(...(f.diagnostics ?? []), ...r.diagnostics);
     return { path: f.path, html: r.html };
   });
-  for (const s of stylesheets) diagnostics.push(...checkStylesheet(s.source, s.path, system, config.rules?.css ?? "warning"));
+  for (const s of stylesheets) {
+    diagnostics.push(...checkStylesheet(s.source, s.path, system, config.rules?.css ?? "warning"));
+    cssVars(s.source).forEach((v) => usage.vars.add(v));
+  }
   return {
     files: out,
     css: buildCss(usage, system),

@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 import {
   DANGER_HUE,
+  STATUSES,
+  STATUS_HUES,
   ColorRefError,
   NEUTRAL_CHROMA,
   STEPS,
@@ -127,9 +129,10 @@ describe("contrast guarantees across hues", () => {
 describe("palettes and references", () => {
   const palettes = generatePalettes({ hue: 250, chroma: 0.16 });
 
-  test("brand and a faintly tinted neutral share the brand hue; danger is red whatever the brand", () => {
-    expect(Object.keys(palettes)).toEqual(["brand", "neutral", "danger"]);
+  test("brand and a faintly tinted neutral share the brand hue; status palettes keep their hue whatever the brand", () => {
+    expect(Object.keys(palettes)).toEqual(["brand", "neutral", "danger", "success", "warning", "info"]);
     expect(palettes.danger![600].oklch.h).toBe(DANGER_HUE);
+    for (const s of STATUSES) expect(palettes[s]![600].oklch.h).toBe(STATUS_HUES[s]);
     expect(palettes.neutral![500].oklch.h).toBe(250);
     expect(palettes.neutral![500].oklch.c).toBeLessThanOrEqual(NEUTRAL_CHROMA);
   });
@@ -139,7 +142,7 @@ describe("palettes and references", () => {
     expect(css.startsWith(":root {\n")).toBe(true);
     expect(css).toContain("--k-brand-600:");
     expect(css).toContain("--k-neutral-950:");
-    expect(css.match(/--k-/g)).toHaveLength(33);
+    expect(css.match(/--k-/g)).toHaveLength(66);
   });
 
   test("resolves valid references", () => {

@@ -162,7 +162,57 @@ export const DEFAULT_COMPONENTS: Record<string, ComponentDef> = {
     variants: { primary: { bg: "accent", fg: "on-accent", border: "accent" } },
   },
   card: { base: { pad: 24, bg: "surface-raised", border: "border", radius: true } },
+  // Status: a message box and a small label, tinted by the status roles.
+  alert: {
+    base: { pad: 16, bg: "surface-raised", fg: "text", radius: true },
+    variants: {
+      danger: { bg: "surface-danger" },
+      success: { bg: "surface-success" },
+      warning: { bg: "surface-warning" },
+      info: { bg: "surface-info" },
+    },
+  },
+  badge: {
+    base: { "pad-x": 8, "pad-y": 4, text: "sm", weight: "medium", bg: "surface-raised", fg: "text", radius: true },
+    variants: {
+      danger: { bg: "surface-danger", fg: "text-danger" },
+      success: { bg: "surface-success", fg: "text-success" },
+      warning: { bg: "surface-warning", fg: "text-warning" },
+      info: { bg: "surface-info", fg: "text-info" },
+    },
+  },
 };
+
+/**
+ * The built-in components, fitted to the project's own scales: a value the
+ * project's space scale doesn't have becomes the nearest one it does (ties
+ * go up, keeping buttons tall enough to tap), and a missing text step the
+ * one in the same place relative to "base". Components you define yourself
+ * are checked as written.
+ */
+export function fitDefault(def: ComponentDef, space: number[], steps: string[]): ComponentDef {
+  const nearest = (n: number) =>
+    space.length && !space.includes(n)
+      ? space.reduce((best, v) => (Math.abs(v - n) < Math.abs(best - n) || (Math.abs(v - n) === Math.abs(best - n) && v > best) ? v : best))
+      : n;
+  const step = (name: string) => {
+    if (steps.includes(name) || !steps.includes("base")) return name;
+    const offset = DEFAULT_TEXT_STEPS.indexOf(name) - DEFAULT_TEXT_STEPS.indexOf("base");
+    const i = Math.min(steps.length - 1, Math.max(0, steps.indexOf("base") + offset));
+    return steps[i]!;
+  };
+  const fit = (props: ComponentProps): ComponentProps => {
+    const out: ComponentProps = { ...props };
+    for (const k of SPACE_PROPS) if (typeof out[k] === "number") out[k] = nearest(out[k]);
+    if (out.text) out.text = step(out.text);
+    return out;
+  };
+  return {
+    ...def,
+    ...(def.base && { base: fit(def.base) }),
+    ...(def.variants && { variants: Object.fromEntries(Object.entries(def.variants).map(([v, p]) => [v, fit(p)])) }),
+  };
+}
 
 export interface TextStep {
   name: string;
@@ -390,7 +440,10 @@ export function buildSystem(
     space,
     text,
     baseStep: text.get("base") ?? text.values().next().value!,
-    components: { ...DEFAULT_COMPONENTS, ...config.components },
+    components: {
+      ...Object.fromEntries(Object.entries(DEFAULT_COMPONENTS).map(([n, d]) => [n, fitDefault(d, space, [...text.keys()])])),
+      ...config.components,
+    },
     level: config.rules?.contrast ?? "AA",
     tapTarget: config.rules?.tapTarget ?? 44,
     radius: config.brand.radius ?? DEFAULT_RADIUS,

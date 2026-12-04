@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve, sep } from "node:path";
 import type { HtmlTagDescriptor, Logger, Plugin, ViteDevServer } from "vite";
-import { buildCss, emptyUsage, mergeUsage, type Usage } from "./compiler/css.js";
+import { buildCss, cssVars, emptyUsage, mergeUsage, type Usage } from "./compiler/css.js";
 import { formatOf, type Format } from "./compiler/formats.js";
 import { compileHtml } from "./compiler/html.js";
 import { checkStylesheet } from "./compiler/stylesheet.js";
@@ -92,7 +92,9 @@ export default function kerf(options: KerfPluginOptions = {}): Plugin {
     if (!system) return;
     file = key(file);
     const severity = loaded?.config.rules?.css ?? "warning";
-    pages.set(file, { usage: emptyUsage(), diagnostics: checkStylesheet(source, display(root, file), system, severity) });
+    const usage = emptyUsage();
+    usage.vars = cssVars(source);
+    pages.set(file, { usage, diagnostics: checkStylesheet(source, display(root, file), system, severity) });
   }
 
   /** Rebuild the stylesheet; in dev, tell Vite it changed. */
@@ -198,6 +200,7 @@ export default function kerf(options: KerfPluginOptions = {}): Plugin {
       // Your own CSS: checked, never changed. Vite gives the file's text here before its CSS handling.
       if (!id.includes("?") && isStylesheet(id) && id !== CSS_ID && system) {
         checkCss(id, code);
+        refreshCss();
         if (server) log(pages.get(key(id))?.diagnostics ?? []);
         return undefined;
       }

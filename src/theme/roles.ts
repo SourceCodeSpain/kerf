@@ -30,7 +30,30 @@ export const DEFAULT_ROLES: Record<string, RoleValue> = {
   "text-danger": "danger.700",
   accent: "brand.600",
   "on-accent": "white",
+  /** Status messages: a tinted surface each, and text that passes on it and on the page. */
+  "surface-danger": "danger.100",
+  "text-success": "success.700",
+  "surface-success": "success.100",
+  "text-warning": "warning.700",
+  "surface-warning": "warning.100",
+  "text-info": "info.700",
+  "surface-info": "info.100",
 };
+
+/**
+ * Status roles in the stylesheet only when something uses them, so a page
+ * without alerts or badges pays nothing for them. (text-danger is always
+ * there: invalid fields use it.)
+ */
+export const ON_DEMAND_ROLES: ReadonlySet<string> = new Set([
+  "surface-danger",
+  "text-success",
+  "surface-success",
+  "text-warning",
+  "surface-warning",
+  "text-info",
+  "surface-info",
+]);
 
 const KEYWORDS: Record<string, Oklch> = {
   white: { l: 1, c: 0, h: 0 },

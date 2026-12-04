@@ -104,15 +104,24 @@ export type Palettes = Record<string, Palette>;
 export const DANGER_HUE = 27;
 
 /**
+ * Hues of the other status palettes, fixed like danger's so a success
+ * message reads as green whatever the brand is.
+ */
+export const STATUS_HUES = { danger: DANGER_HUE, success: 150, warning: 70, info: 245 } as const;
+export type Status = keyof typeof STATUS_HUES;
+export const STATUSES = Object.keys(STATUS_HUES) as Status[];
+
+/**
  * The palettes a config's brand generates: `brand`, a brand-tinted
- * `neutral`, and a red `danger` for errors. Roles reference them as
+ * `neutral`, and the status palettes `danger` (red), `success` (green),
+ * `warning` (amber) and `info` (blue). Roles reference them as
  * "brand.600", "neutral.900" or "danger.700".
  */
 export function generatePalettes(brand: { hue: number; chroma?: number }): Palettes {
   return {
     brand: generatePalette(brand),
     neutral: generatePalette({ hue: brand.hue, chroma: NEUTRAL_CHROMA }),
-    danger: generatePalette({ hue: DANGER_HUE, chroma: DEFAULT_CHROMA }),
+    ...Object.fromEntries(STATUSES.map((s) => [s, generatePalette({ hue: STATUS_HUES[s], chroma: DEFAULT_CHROMA })])),
   };
 }
 

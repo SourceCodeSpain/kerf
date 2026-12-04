@@ -14,7 +14,9 @@
     "contrast",
     "linter",
     "vite-plugin",
-    "language-server"
+    "language-server",
+    "nextjs",
+    "postcss-plugin"
   ],
   "license": "MIT",
   "type": "module",
@@ -32,13 +34,41 @@
     "./vite": {
       "types": "./dist/vite.d.ts",
       "import": "./dist/vite.js"
+    },
+    "./next": {
+      "import": {
+        "types": "./dist/next.d.ts",
+        "default": "./dist/next.js"
+      },
+      "require": {
+        "types": "./dist/next.d.cts",
+        "default": "./dist/next.cjs"
+      }
+    },
+    "./postcss": {
+      "import": {
+        "types": "./dist/postcss.d.ts",
+        "default": "./dist/postcss.js"
+      },
+      "require": {
+        "types": "./dist/postcss.d.cts",
+        "default": "./dist/postcss.cjs"
+      }
+    },
+    "./loader": {
+      "require": "./dist/loader.cjs",
+      "import": "./dist/loader.js"
+    },
+    "./jsx": {
+      "types": "./jsx.d.ts"
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "jsx.d.ts"
   ],
   "scripts": {
-    "build": "tsup",
+    "build": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsup",
     "dev": "tsup --watch",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -47,6 +77,7 @@
   },
   "devDependencies": {
     "@types/node": "^24",
+    "postcss": "^8.5.34",
     "tsup": "^8",
     "typescript": "^5",
     "vite": "^8.4.1",
@@ -56,10 +87,14 @@
     "parse5": "^7.3.0"
   },
   "peerDependencies": {
+    "@types/react": "*",
     "vite": ">=6"
   },
   "peerDependenciesMeta": {
     "vite": {
+      "optional": true
+    },
+    "@types/react": {
       "optional": true
     }
   },

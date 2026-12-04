@@ -1,9 +1,21 @@
 import { defineConfig } from "tsup";
 
-export default defineConfig({
-  entry: { index: "src/index.ts", vite: "src/vite.ts", "cli/index": "src/cli/index.ts" },
-  format: ["esm"],
-  dts: true,
-  clean: true,
-  target: "node20",
-});
+export default defineConfig([
+  {
+    entry: { index: "src/index.ts", vite: "src/vite.ts", "cli/index": "src/cli/index.ts" },
+    format: ["esm"],
+    dts: true,
+    target: "node20",
+  },
+  // Next.js and PostCSS load plugins with require() as well as import.
+  {
+    entry: { next: "src/next.ts", postcss: "src/postcss.ts", loader: "src/loader.ts" },
+    format: ["esm", "cjs"],
+    dts: true,
+    target: "node20",
+    splitting: false,
+    // require() gives the function itself, as Next.js and PostCSS expect.
+    footer: ({ format }) =>
+      format === "cjs" ? { js: "module.exports = Object.assign(module.exports.default, module.exports);" } : {},
+  },
+]);

@@ -40,6 +40,21 @@ import kerf from "@kerfcss/kerf/vite";
 export default { plugins: [kerf()] };
 ```
 
+With Next.js (Turbopack or webpack), run `npx kerf init` in the app, then:
+
+```js
+// next.config.mjs
+import withKerf from "@kerfcss/kerf/next";
+export default withKerf({ /* your Next config */ });
+```
+
+```css
+/* app/globals.css */
+@kerf;
+```
+
+`s=` works in server and client components, errors stop the build and show in the dev overlay, and `kerf-env.d.ts` (from `kerf init`) types the `s` attribute in TSX. Other tools that run PostCSS can use `@kerfcss/kerf/postcss` with the same `@kerf;`.
+
 Your own CSS can use the same scales (`var(--k-space-16)`, `var(--k-text-lg)`, `var(--k-text-muted)`), and `.css` files in your project are checked: off-scale spacing, font sizes and raw colours are warnings, with the variable to use.
 
 `menu` turns a list of links into a panel a button opens on phones and a row from a breakpoint up, with the browser's `popover` and no JavaScript.
@@ -47,6 +62,8 @@ Your own CSS can use the same scales (`var(--k-space-16)`, `var(--k-text-lg)`, `
 `hover:` changes a colour, `round` or `shadow` on hover and keyboard focus (`s="card hover:shadow 2"`), and its contrast is checked too. Changes ease in over 0.15s, and not at all for people who ask for reduced motion.
 
 `prose` styles everything inside it, for content from Markdown or a CMS that can't carry `s=`: headings on your text scale, spacing on your space scale, quotes, lists, code and tables.
+
+Status messages come in four colours, each tinted for light and dark mode and checked for contrast: `alert danger`, `alert success`, `alert warning` and `alert info` for messages, `badge success` and the rest for labels, and `text-success` and the like for text. Their colours only reach the stylesheet when something uses them.
 
 `<dialog>` gets a panel and a dimmed backdrop; a dialog with no name is an error, and one with no close button a warning. Disabled buttons (`disabled` or `aria-disabled="true"`) look disabled, and `disabled` on a link, where it does nothing, is an error.
 

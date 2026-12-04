@@ -90,6 +90,21 @@ describe("kerf init", () => {
     expect(out.join("\n")).toContain("AGENTS.md exists");
   });
 
+  test("in a Next.js app: input is the app folder, kerf-env.d.ts for TSX, and the next steps", async () => {
+    await writeFile(join(cwd, "package.json"), `{ "dependencies": { "next": "16.5.0" } }`);
+    await writeFile(join(cwd, "tsconfig.json"), `{}`);
+    await mkdir(join(cwd, "app"));
+    await writeFile(join(cwd, "app/globals.css"), "");
+    expect(await kerf("init")).toBe(0);
+    const config = await read("kerf.config.mjs");
+    expect(config).toContain(`input: "app",`);
+    expect(config).not.toContain("outDir");
+    expect(await read("kerf-env.d.ts")).toBe(`/// <reference types="@kerfcss/kerf/jsx" />\n`);
+    expect(existsSync(join(cwd, "src/index.html"))).toBe(false);
+    expect(out.join("\n")).toContain("withKerf");
+    expect(out.join("\n")).toContain("app/globals.css: @kerf;");
+  });
+
   test("rejects a bad hue", async () => {
     expect(await kerf("init", "--hue", "400")).toBe(1);
     expect(existsSync(join(cwd, "kerf.config.js"))).toBe(false);

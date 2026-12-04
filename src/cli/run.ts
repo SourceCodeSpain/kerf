@@ -92,15 +92,16 @@ async function version(): Promise<string> {
   }
 }
 
-export const configTemplate = (hue: number) => `import { defineConfig } from "@kerfcss/kerf";
+export const configTemplate = (hue: number, next?: { input: string }) => `import { defineConfig } from "@kerfcss/kerf";
 
 export default defineConfig({
   // One hue generates the whole palette (OKLCH, steps 50–950) and a tinted neutral.
   brand: { hue: ${hue}, chroma: 0.16, radius: 4 },
 
-  // Colour roles. A palette step (brand, neutral or danger), or { light, dark }. Single steps are mirrored
-  // for dark mode (50↔950, 600↔400). Defaults: surface, surface-raised, border,
-  // border-field, text, text-muted, text-link, text-danger, accent, on-accent.
+  // Colour roles. A palette step (brand, neutral, danger, success, warning or info), or { light, dark }.
+  // Single steps are mirrored for dark mode (50↔950, 600↔400). Defaults: surface, surface-raised,
+  // border, border-field, text, text-muted, text-link, accent, on-accent, and text-* and
+  // surface-* for each status (danger, success, warning, info).
   // color: { "text-muted": "neutral.700" },
 
   // Only these spacing values exist; anything else is a build error.
@@ -115,15 +116,20 @@ export default defineConfig({
   // Mobile-first widths in px, used as prefixes in s=: "stack 16 md:row 24".
   // breakpoints: { sm: 640, md: 768, lg: 1024, xl: 1280 },
 
-  // Component recipes use the same words as s= in HTML.
+  // Component recipes use the same words as s= in HTML. Built in: button, card, alert, badge.
   // components: {
-  //   badge: { base: { "pad-x": 8, text: "sm", bg: "surface-raised", radius: true } },
+  //   chip: { base: { "pad-x": 12, "pad-y": 4, text: "sm", bg: "surface-raised", radius: true } },
   // },
 
-  // HTML and templates here are compiled (s= becomes class=); the rest is copied.
+${
+  next
+    ? `  // Next.js builds the site (withKerf in next.config); "kerf check" reads the components here.
+  input: "${next.input}",`
+    : `  // HTML and templates here are compiled (s= becomes class=); the rest is copied.
   // PHP, Blade, Twig, ERB, Handlebars, Vue, Svelte, Astro and JSX/TSX work too.
   input: "${DEFAULTS.input}",
-  outDir: "${DEFAULTS.outDir}",
+  outDir: "${DEFAULTS.outDir}",`
+}
 });
 `;
 
@@ -159,6 +165,9 @@ working around the check. Errors fail the build; warnings should be fixed too.
 - Links and buttons need a name; form fields need a label; pages need \`lang\`.
 - \`hover:\` changes colours, corners and shadows only. \`menu\` makes a phone
   menu with \`popover\`. \`prose\` styles content from Markdown or a CMS.
+- Status messages: \`alert danger|success|warning|info\`, labels: \`badge success\`
+  and so on; status text colours are \`text-success\` and the like. Say what
+  happened in words too, not only in colour.
 - A \`<dialog>\` needs \`aria-labelledby\` and a close button
   (\`<form method="dialog"><button>Close</button></form>\`).
 - Your own CSS goes in a .css file using the variables (\`var(--k-space-16)\`,
@@ -189,6 +198,16 @@ export const pageTemplate = `<!doctype html>
 `;
 
 /** Whether the nearest package.json sets "type": "module". */
+/** A Next.js app: next in the nearest package.json's dependencies. */
+async function isNextProject(dir: string): Promise<boolean> {
+  try {
+    const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8"));
+    return !!(pkg.dependencies?.next ?? pkg.devDependencies?.next);
+  } catch {
+    return false;
+  }
+}
+
 export async function isModuleProject(dir: string): Promise<boolean> {
   for (let d = dir; ; d = dirname(d)) {
     const pkg = join(d, "package.json");
@@ -219,7 +238,9 @@ async function init(args: Args, io: Io): Promise<number> {
   // a .js file makes Node warn on every run, so write .mjs there.
   const name = args.config ?? ((await isModuleProject(io.cwd)) ? "kerf.config.js" : "kerf.config.mjs");
   const path = join(io.cwd, name);
-  await writeFile(path, configTemplate(hue));
+  const next = await isNextProject(io.cwd);
+  const input = next ? (["src/app", "app", "src"].find((d) => existsSync(join(io.cwd, d))) ?? "app") : DEFAULTS.input;
+  await writeFile(path, configTemplate(hue, next ? { input } : undefined));
   io.out(`${c.green("✓")} wrote ${display(io.cwd, path)}`);
 
   // Instructions for AI coding agents; an existing AGENTS.md is the project's own.
@@ -229,6 +250,19 @@ async function init(args: Args, io: Io): Promise<number> {
     io.out(`${c.green("✓")} wrote AGENTS.md (for AI coding agents)`);
   } else {
     io.out(c.dim(`AGENTS.md exists: add Kerf's section from https://kerfcss.dev/llms.txt if you use AI agents`));
+  }
+
+  if (next) {
+    // TypeScript: the s attribute on every element.
+    if (existsSync(join(io.cwd, "tsconfig.json")) && !existsSync(join(io.cwd, "kerf-env.d.ts"))) {
+      await writeFile(join(io.cwd, "kerf-env.d.ts"), `/// <reference types="@kerfcss/kerf/jsx" />\n`);
+      io.out(`${c.green("✓")} wrote kerf-env.d.ts (the s attribute in TSX)`);
+    }
+    const css = ["src/app/globals.css", "app/globals.css"].find((f) => existsSync(join(io.cwd, f)));
+    io.out(c.dim(`next:`));
+    io.out(c.dim(`  next.config: import withKerf from "@kerfcss/kerf/next"; export default withKerf({ ... })`));
+    io.out(c.dim(`  ${css ?? "your global CSS"}: @kerf; at the top`));
+    return 0;
   }
 
   const src = join(io.cwd, DEFAULTS.input);

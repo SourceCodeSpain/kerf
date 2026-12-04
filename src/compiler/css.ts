@@ -1,4 +1,4 @@
-import { resolveColor, stateRef, type Mode } from "../theme/index.js";
+import { ON_DEMAND_ROLES, resolveColor, stateRef, type Mode } from "../theme/index.js";
 import type { ComponentProps } from "../config/index.js";
 import { has } from "../util.js";
 import { atomClass } from "./items.js";
@@ -38,10 +38,12 @@ export interface Usage {
   /** Markup has <summary> (in <details>). */
   disclosures: boolean;
   dialogs: boolean;
+  /** Custom properties your own stylesheets use (`var(--k-surface-info)`: "surface-info"). */
+  vars: Set<string>;
 }
 
 export function emptyUsage(): Usage {
-  return { components: new Map(), atoms: new Map(), responsive: new Map(), hover: new Map(), menuInline: new Map(), fields: false, code: false, tables: false, disclosures: false, dialogs: false };
+  return { components: new Map(), atoms: new Map(), responsive: new Map(), hover: new Map(), menuInline: new Map(), fields: false, code: false, tables: false, disclosures: false, dialogs: false, vars: new Set() };
 }
 
 /** Record a utility: at a breakpoint, on hover, or everywhere. */
@@ -75,6 +77,7 @@ export function mergeUsage(usages: Iterable<Usage>): Usage {
     out.tables ||= u.tables;
     out.disclosures ||= u.disclosures;
     out.dialogs ||= u.dialogs;
+    u.vars.forEach((v) => out.vars.add(v));
     for (const [bp, atoms] of u.responsive) {
       const map = out.responsive.get(bp) ?? new Map<string, Atom>();
       for (const [k, a] of atoms) map.set(k, a);
@@ -756,5 +759,19 @@ export function buildCss(usage: Usage, sys: System): string {
     blocks.push(`@media (min-width: ${Number((px / 16).toFixed(4))}em) {\n${inner}\n}`);
   }
 
-  return blocks.join("\n\n") + "\n";
+  return withoutUnusedRoles(blocks.join("\n\n") + "\n", usage, sys);
+}
+
+/** The `--k-*` names a stylesheet reads, so status roles it uses stay in Kerf's. */
+export function cssVars(source: string): Set<string> {
+  return new Set([...source.matchAll(/var\(\s*--k-([a-z0-9-]+)/gi)].map((m) => m[1]!.toLowerCase()));
+}
+
+/** Drop status roles nothing reads (see ON_DEMAND_ROLES). */
+function withoutUnusedRoles(css: string, usage: Usage, sys: System): string {
+  for (const name of Object.keys(sys.theme.roles)) {
+    if (!ON_DEMAND_ROLES.has(name) || usage.vars.has(name) || css.includes(`var(--k-${name})`)) continue;
+    css = css.replace(new RegExp(`^ *--k-${name}: [^\n]*;\n`, "gm"), "");
+  }
+  return css;
 }
