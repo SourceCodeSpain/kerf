@@ -22,9 +22,10 @@ export type Weight = keyof typeof WEIGHTS;
  * and code), `hide` and `show` (usually with a breakpoint: "hide md:show"),
  * `visually-hidden` (read by screen readers, shown only while it or something
  * inside it has keyboard focus: skip links), `cover` and `contain` (how an
- * image or video fills the shape `ratio` gives it).
+ * image or video fills the shape `ratio` gives it), `no-underline` (for
+ * links that stand on their own, such as a card; not links in a sentence).
  */
-export const FLAGS = ["screen", "center", "measure", "scroll", "sticky", "mono", "cover", "contain", "show", "hide", "visually-hidden"] as const;
+export const FLAGS = ["screen", "center", "measure", "scroll", "sticky", "mono", "no-underline", "cover", "contain", "show", "hide", "visually-hidden"] as const;
 export type Flag = (typeof FLAGS)[number];
 export const isFlag = (p: string): p is Flag => (FLAGS as readonly string[]).includes(p);
 
@@ -117,6 +118,7 @@ export const PROPS: readonly Prop[] = [
   "text",
   "weight",
   "mono",
+  "no-underline",
   "fg",
   "bg",
   "border",

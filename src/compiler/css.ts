@@ -201,6 +201,8 @@ export function atomDeclarations(a: Atom, sys: System): string[] {
       return ["position: sticky", "top: 0", "align-self: start"];
     case "mono":
       return ["font-family: var(--k-font-mono)"];
+    case "no-underline":
+      return ["text-decoration: none"];
     case "ratio":
       return [`aspect-ratio: ${a.value.replace(":", " / ")}`];
     case "cover":

@@ -21,6 +21,8 @@ interface Context {
    * (hover:bg-…) and nothing in between has a background of its own.
    */
   hoverBg?: string;
+  /** Inside a paragraph: a link here is part of a sentence. */
+  inText?: boolean;
 }
 
 interface Edit {
@@ -126,6 +128,7 @@ export function compileHtml(
     let childInLabel = inLabel;
     if (isElement(node)) {
       next = element(node, ctx);
+      if (node.tagName === "p" && !next.inText) next = { ...next, inText: true };
       const tag = node.sourceCodeLocation?.startTag;
       const tagSource = tag ? source.slice(tag.startOffset, tag.endOffset) : "";
       // <Card /> in JSX, Vue, Svelte: HTML parsing would make the following
@@ -331,6 +334,18 @@ export function compileHtml(
     }
     checkFit(el, items, line);
 
+    // A link in a sentence needs more than colour to stand out (WCAG 1.4.1).
+    const plain = items.find((i) => i.kind === "atom" && i.atom.prop === "no-underline");
+    if (plain && ctx.inText && el.tagName === "a" && attr(el, "href")) {
+      diagnostics.push({
+        rule: "links",
+        severity: "error",
+        ...where(line),
+        message: "no-underline on a link in a sentence: colour alone doesn't mark it as a link (WCAG 1.4.1)",
+        suggestion: "keep the underline; no-underline is for links that stand on their own, like cards",
+      });
+    }
+
     const names = [...new Set(components.map((c) => c.name))];
     if (names.length > 1) report([{ message: `one component per element, found ${names.join(" and ")}` }], line);
 
@@ -379,6 +394,7 @@ export function compileHtml(
       if (atom.prop === "weight") weights.push(WEIGHTS[atom.value]);
     }
     const next: Context = {
+      ...ctx,
       fg: fg ?? props.fg ?? (linkColour ? "text-link" : ctx.fg),
       bg: bg ?? props.bg ?? ctx.bg,
       px: Math.min(...sizes),
