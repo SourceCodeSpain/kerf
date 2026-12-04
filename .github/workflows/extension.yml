@@ -1,0 +1,66 @@
+name: Extension
+
+# Pushing an extension tag (extension-0.1.1) packages editors/vscode,
+# attaches the .vsix to a GitHub release and publishes it to Open VSX
+# (Cursor, Windsurf, VSCodium) when the OVSX_TOKEN secret is set, and to the
+# VS Code Marketplace when VSCE_PAT is set. Without VSCE_PAT, upload the
+# .vsix from the release at https://marketplace.visualstudio.com/manage.
+
+on:
+  push:
+    tags: ["extension-*"]
+
+permissions:
+  contents: write # the GitHub release
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      OVSX_TOKEN: ${{ secrets.OVSX_TOKEN }}
+      VSCE_PAT: ${{ secrets.VSCE_PAT }}
+    defaults:
+      run:
+        working-directory: editors/vscode
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Only publish what is on main
+        run: |
+          git fetch origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+            echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
+
+      - name: Tag matches package.json
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          [ "extension-$version" = "$GITHUB_REF_NAME" ] || {
+            echo "::error::tag $GITHUB_REF_NAME, editors/vscode/package.json says $version"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run package
+
+      - name: GitHub release with the .vsix
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "kerf-$VERSION.vsix" \
+            --title "VS Code extension $VERSION" \
+            --notes "Kerf for VS Code $VERSION. Install from the Marketplace (kerfcss.kerf) or Open VSX, or download the .vsix below." \
+            --latest=false
+
+      - name: Open VSX
+        if: env.OVSX_TOKEN != ''
+        run: npx ovsx publish "kerf-$VERSION.vsix" -p "$OVSX_TOKEN"
+
+      - name: VS Code Marketplace
+        if: env.VSCE_PAT != ''
+        run: npx vsce publish --packagePath "kerf-$VERSION.vsix" -p "$VSCE_PAT"
