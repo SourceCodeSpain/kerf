@@ -2,8 +2,9 @@ name: Extension
 
 # Pushing an extension tag (extension-0.1.1) packages editors/vscode,
 # attaches the .vsix to a GitHub release and publishes it to Open VSX
-# (Cursor, Windsurf, VSCodium) when the OVSX_TOKEN secret is set, and to the
-# VS Code Marketplace when VSCE_PAT is set. Without VSCE_PAT, upload the
+# (Cursor, Windsurf, VSCodium). Open VSX trusts this workflow through trusted
+# publishing (OIDC), as npm does: no token. The VS Code Marketplace is
+# published to when the VSCE_PAT secret is set. Without VSCE_PAT, upload the
 # .vsix from the release at https://marketplace.visualstudio.com/manage.
 
 on:
@@ -12,12 +13,12 @@ on:
 
 permissions:
   contents: write # the GitHub release
+  id-token: write # Open VSX trusted publishing
 
 jobs:
   publish:
     runs-on: ubuntu-latest
     env:
-      OVSX_TOKEN: ${{ secrets.OVSX_TOKEN }}
       VSCE_PAT: ${{ secrets.VSCE_PAT }}
     defaults:
       run:
@@ -60,8 +61,7 @@ jobs:
             --latest=false
 
       - name: Open VSX
-        if: env.OVSX_TOKEN != ''
-        run: npx ovsx publish "kerf-$VERSION.vsix" -p "$OVSX_TOKEN"
+        run: npx ovsx publish "kerf-$VERSION.vsix" --trusted-publishing
 
       - name: VS Code Marketplace
         if: env.VSCE_PAT != ''
