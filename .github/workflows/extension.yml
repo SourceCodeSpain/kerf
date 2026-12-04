@@ -52,6 +52,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # On a re-run the release exists: replace its .vsix.
+          gh release upload "$GITHUB_REF_NAME" "kerf-$VERSION.vsix" --clobber 2>/dev/null ||
           gh release create "$GITHUB_REF_NAME" "kerf-$VERSION.vsix" \
             --title "VS Code extension $VERSION" \
             --notes "Kerf for VS Code $VERSION. Install from the Marketplace (kerfcss.kerf) or Open VSX, or download the .vsix below." \
