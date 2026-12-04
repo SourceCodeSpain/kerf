@@ -35,6 +35,8 @@ import kerf from "@kerfcss/kerf/vite";
 export default { plugins: [kerf()] };
 ```
 
+`menu` turns a list of links into a panel a button opens on phones and a row from a breakpoint up, with the browser's `popover` and no JavaScript.
+
 `hover:` changes a colour or `round` on hover and keyboard focus (`s="card hover:bg-surface-raised"`), and its contrast is checked too.
 
 Images get a shape with `ratio 16:9`, fill it with `cover` or `contain`, and round with `round` (the brand radius) or `round full`.

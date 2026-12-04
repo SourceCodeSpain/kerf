@@ -23,9 +23,11 @@ export type Weight = keyof typeof WEIGHTS;
  * `visually-hidden` (read by screen readers, shown only while it or something
  * inside it has keyboard focus: skip links), `cover` and `contain` (how an
  * image or video fills the shape `ratio` gives it), `no-underline` (for
- * links that stand on their own, such as a card; not links in a sentence).
+ * links that stand on their own, such as a card; not links in a sentence),
+ * `menu` (a popover panel of links on small screens, opened by a button with
+ * popovertarget; an ordinary layout from the breakpoint that gives it one).
  */
-export const FLAGS = ["screen", "center", "measure", "scroll", "sticky", "mono", "no-underline", "cover", "contain", "show", "hide", "visually-hidden"] as const;
+export const FLAGS = ["menu", "screen", "center", "measure", "scroll", "sticky", "mono", "no-underline", "cover", "contain", "show", "hide", "visually-hidden"] as const;
 export type Flag = (typeof FLAGS)[number];
 export const isFlag = (p: string): p is Flag => (FLAGS as readonly string[]).includes(p);
 
@@ -37,6 +39,9 @@ export type GridProp = (typeof GRID_PROPS)[number];
 /** Props that take a number: spacing, widths (`max 1024`) and grid columns. */
 export const NUMBER_PROPS = [...SPACE_PROPS, "max", ...GRID_PROPS] as const;
 export type NumberProp = (typeof NUMBER_PROPS)[number];
+
+/** Words that set display: on a menu they only belong at a breakpoint. */
+export const DISPLAY_PROPS = ["stack", "row", "grid", "center", "show"] as const;
 
 /** Cross-axis alignment of a stack, row or grid's children (align-items). */
 export const ALIGN = ["start", "center", "end", "stretch", "baseline"] as const;
@@ -105,6 +110,7 @@ export type Prop = Atom["prop"];
  * show/hide last so they win over any display.
  */
 export const PROPS: readonly Prop[] = [
+  "menu",
   "screen",
   "center",
   "measure",

@@ -5,7 +5,7 @@ import type { Diagnostic } from "../diagnostics.js";
 import { useAtom, type Usage } from "./css.js";
 import { BRACE_ATTRS, maskTemplate, type Format } from "./formats.js";
 import { atomClass, itemClasses, parseClasses, parseS, type Item } from "./items.js";
-import { WEIGHTS, componentProps, isFlag, isLargeText, type Atom, type Problem, type System } from "./system.js";
+import { DISPLAY_PROPS, WEIGHTS, componentProps, isFlag, isLargeText, type Atom, type Problem, type System } from "./system.js";
 
 type Node = DefaultTreeAdapterMap["node"];
 type Element = DefaultTreeAdapterMap["element"];
@@ -128,6 +128,8 @@ export function compileHtml(
     let childInLabel = inLabel;
     if (isElement(node)) {
       next = element(node, ctx);
+      const target = attr(node, "popovertarget")?.value;
+      if (target) openers.push({ target, el: node, at: node.sourceCodeLocation?.startTag ?? node.sourceCodeLocation });
       if (node.tagName === "p" && !next.inText) next = { ...next, inText: true };
       const tag = node.sourceCodeLocation?.startTag;
       const tagSource = tag ? source.slice(tag.startOffset, tag.endOffset) : "";
@@ -212,6 +214,42 @@ export function compileHtml(
         suggestion: id?.value ? `<label for="${id.value}">…</label>` : `<label> around it, or an id and <label for>`,
       });
     }
+  };
+
+  /** Menus (popover panels) and the buttons that open them, checked after the walk. */
+  const menus: Array<{ id?: string; inlineAt?: string; at: Loc }> = [];
+  const openers: Array<{ target: string; el: Element; at: Loc }> = [];
+  /** Breakpoints an element is hidden from (md:hide), for elements with s= or k- classes. */
+  const hiddenFrom = new Map<Element, string[]>();
+  const isDisplay = (p: string) => (DISPLAY_PROPS as readonly string[]).includes(p);
+
+  /**
+   * A menu: popover, no layout of its own until a breakpoint (a display
+   * would show it while closed), and the background it sits on, so its text
+   * reads the same open as inline. Returns an item to add, if any.
+   */
+  const checkMenu = (el: Element, items: Item[], ctx: Context, at: Loc, ownBg: boolean): Item | undefined => {
+    const atomItems = items.flatMap((i) => (i.kind === "atom" ? [i] : []));
+    if (!atomItems.some((i) => i.atom.prop === "menu" && !i.bp && !i.state)) return undefined;
+    if (!attr(el, "popover")) {
+      report([{ message: "menu needs popover, so a button can open it and Escape or a tap outside closes it", suggestion: `<${el.tagName} id="menu" popover s="menu …">` }], at);
+    }
+    const base = atomItems.find((i) => !i.bp && !i.state && isDisplay(i.atom.prop));
+    if (base) {
+      const word = isFlag(base.atom.prop) ? base.atom.prop : `${base.atom.prop} ${base.atom.value}`;
+      report([{ message: `${word} on a menu would show it while it's closed: open, it's a column already`, suggestion: `md:${word}, for a layout from md up` }], at);
+    }
+    const order = sys.breakpoints.map((b) => b.name);
+    const layouts = atomItems.filter((i) => i.bp && isDisplay(i.atom.prop)).sort((x, y) => order.indexOf(x.bp!) - order.indexOf(y.bp!));
+    const inlineAt = layouts[0]?.bp;
+    if (inlineAt) {
+      const set = usage.menuInline.get(inlineAt) ?? new Set<string>();
+      for (const l of layouts.filter((x) => x.bp === inlineAt)) set.add(atomClass(l.atom, l.bp));
+      usage.menuInline.set(inlineAt, set);
+    }
+    menus.push({ id: attr(el, "id")?.value, inlineAt, at });
+    if (ownBg) return undefined;
+    return { kind: "atom", atom: { prop: "bg", value: ctx.bg } };
   };
 
   /**
@@ -333,6 +371,19 @@ export function compileHtml(
       }], line);
     }
     checkFit(el, items, line);
+
+    // The panel's background: what the menu sits on, added to its classes.
+    const panelBg = checkMenu(el, items, ctx, line, !!(atoms.has("bg") || components.some((c) => sys.components[c.name] && componentProps(sys.components[c.name]!, c.variants).bg)));
+    if (panelBg && panelBg.kind === "atom") {
+      items.push(panelBg);
+      atoms.set("bg", panelBg.atom);
+      if (sAttr) fromS.items.push(panelBg);
+      else if (classAttr && classLoc) {
+        const merged = mergeClassAttr(source.slice(classLoc.startOffset, classLoc.endOffset), itemClasses(panelBg), format);
+        if (merged) edits.push({ start: classLoc.startOffset, end: classLoc.endOffset, text: merged });
+      }
+    }
+    hiddenFrom.set(el, items.flatMap((i) => (i.kind === "atom" && i.atom.prop === "hide" && i.bp ? [i.bp] : [])));
 
     // A link in a sentence needs more than colour to stand out (WCAG 1.4.1).
     const plain = items.find((i) => i.kind === "atom" && i.atom.prop === "no-underline");
@@ -484,6 +535,35 @@ export function compileHtml(
     });
   };
 
+  /** Something opens each menu; the button that does goes away where the menu is a row. */
+  const checkMenus = () => {
+    const order = sys.breakpoints.map((b) => b.name);
+    for (const m of menus) {
+      const mine = openers.filter((o) => m.id && o.target === m.id);
+      if (!mine.length) {
+        diagnostics.push({
+          rule: "menus",
+          severity: "warning",
+          ...where(m.at),
+          message: "nothing in this file opens this menu",
+          suggestion: `<button popovertarget="${m.id ?? "menu"}" s="button${m.inlineAt ? ` ${m.inlineAt}:hide` : ""}">Menu</button>${m.id ? "" : `, and id="menu" on the menu`}`,
+        });
+      }
+      if (!m.inlineAt) continue;
+      for (const o of mine) {
+        if (!(hiddenFrom.get(o.el) ?? []).some((bp) => order.indexOf(bp) <= order.indexOf(m.inlineAt!))) {
+          diagnostics.push({
+            rule: "menus",
+            severity: "warning",
+            ...where(o.at),
+            message: `the menu button still shows from ${m.inlineAt}, where the menu is already a row of links`,
+            suggestion: `${m.inlineAt}:hide`,
+          });
+        }
+      }
+    }
+  };
+
   /** Images, links and buttons need names; pages need a lang; headings shouldn't skip levels. */
   const checkNames = () => {
     let level = isDocument ? 0 : -1;
@@ -532,6 +612,7 @@ export function compileHtml(
   visit(root as Node, start);
   checkFields();
   checkNames();
+  checkMenus();
 
   // k- classes written in template code (a PHP variable, a JSX condition, a
   // Vue :class): checked and included in the CSS, without the contrast check,

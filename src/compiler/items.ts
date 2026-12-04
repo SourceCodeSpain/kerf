@@ -87,6 +87,7 @@ const HOVER_ONLY = `hover: changes colours and round only (${HOVER_PROPS.join(",
  *   hide  show          display none / the element's own display
  *   md:row 24  lg:3xl   from a breakpoint up (layout, spacing and type only)
  *   hover:bg-accent     on hover and keyboard focus (colours and round only)
+ *   menu md:row 24      a popover panel of links; a row from md up
  */
 export function parseS(value: string, sys: System): Parsed {
   const tokens = value.trim().split(/\s+/).filter(Boolean);
@@ -149,6 +150,10 @@ export function parseS(value: string, sys: System): Parsed {
     const atom = (prop: Prop, v: unknown) => {
       if (state && !isHoverProp(prop)) {
         problems.push({ message: `${where}${tokens[i]!.slice(colon + 1)} — ${HOVER_ONLY}` });
+        return;
+      }
+      if (bp && prop === "menu") {
+        problems.push({ message: `${where}menu — a menu can't change by breakpoint; give it a layout there instead`, suggestion: `menu ${bp}:row 24` });
         return;
       }
       if (bp && isColourProp(prop)) {

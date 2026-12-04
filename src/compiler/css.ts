@@ -27,6 +27,8 @@ export interface Usage {
   responsive: Map<string, Map<string, Atom>>;
   /** Atom class name -> atom, for hover:bg-accent and the like. */
   hover: Map<string, Atom>;
+  /** Breakpoint -> layout classes of menus that become an ordinary layout there. */
+  menuInline: Map<string, Set<string>>;
   /** Markup has form fields, so the stylesheet includes their base styles. */
   fields: boolean;
   /** Markup has code (pre, code, kbd, samp). */
@@ -38,7 +40,7 @@ export interface Usage {
 }
 
 export function emptyUsage(): Usage {
-  return { components: new Map(), atoms: new Map(), responsive: new Map(), hover: new Map(), fields: false, code: false, tables: false, disclosures: false };
+  return { components: new Map(), atoms: new Map(), responsive: new Map(), hover: new Map(), menuInline: new Map(), fields: false, code: false, tables: false, disclosures: false };
 }
 
 /** Record a utility: at a breakpoint, on hover, or everywhere. */
@@ -62,6 +64,11 @@ export function mergeUsage(usages: Iterable<Usage>): Usage {
   for (const u of usages) {
     for (const [k, a] of u.atoms) out.atoms.set(k, a);
     for (const [k, a] of u.hover) out.hover.set(k, a);
+    for (const [bp, classes] of u.menuInline) {
+      const set = out.menuInline.get(bp) ?? new Set<string>();
+      classes.forEach((c) => set.add(c));
+      out.menuInline.set(bp, set);
+    }
     out.fields ||= u.fields;
     out.code ||= u.code;
     out.tables ||= u.tables;
@@ -178,6 +185,25 @@ export function atomDeclarations(a: Atom, sys: System): string[] {
       if (s.tracking) decls.push(`letter-spacing: ${s.tracking}em`);
       return decls;
     }
+    case "menu":
+      // The open panel: full width across the top of the screen, above the
+      // page (popover's top layer), scrolling if the links don't fit. Its
+      // background is set in markup to what the menu sits on (see html.ts).
+      return [
+        "position: fixed",
+        "inset: 0 0 auto 0",
+        "width: auto",
+        "height: auto",
+        "max-height: 100dvh",
+        "margin: 0",
+        `padding: ${rem(8)} ${rem(24)} ${rem(16)}`,
+        "border: 0",
+        `border-bottom: 1px solid ${has(sys.theme.roles, "border") ? role("border") : "currentColor"}`,
+        // popover sets CanvasText; the theme's text colour comes from the page.
+        "color: inherit",
+        "overflow-y: auto",
+        "list-style: none",
+      ];
     case "screen":
       // dvh tracks mobile browser bars; vh is the fallback for older browsers.
       return ["min-height: 100vh", "min-height: 100dvh"];
@@ -536,6 +562,20 @@ export function buildCss(usage: Usage, sys: System): string {
       if (a.prop === "stack" || a.prop === "row") {
         out.push(rule(`.${atomClass(a, bp)} > *`, ["margin-block: 0"]));
       }
+      // Open, the menu is a column of links, each a full-width tap target.
+      if (a.prop === "menu" && !bp) {
+        out.push(rule(".k-menu:popover-open", ["display: flex", "flex-direction: column"]));
+        // The page behind is dimmed: it's inactive, and a tap on it closes the menu.
+        out.push(rule(".k-menu::backdrop", ["background-color: rgb(0 0 0 / 0.4)"]));
+        out.push(
+          rule(":where(.k-menu a[href])", [
+            "display: flex",
+            "align-items: center",
+            `min-height: ${rem(sys.tapTarget)}`,
+            "text-decoration: none",
+          ]),
+        );
+      }
     }
     return out;
   };
@@ -563,7 +603,20 @@ export function buildCss(usage: Usage, sys: System): string {
   for (const { name, px } of sys.breakpoints) {
     const atoms = usage.responsive.get(name);
     if (!atoms?.size) continue;
-    const inner = utilityRules(atoms.values(), name).join("\n\n").replace(/^(?=.)/gm, "  ");
+    // A menu with a layout at this width is that layout here, not a panel.
+    const menus = usage.menuInline.get(name);
+    const inline = menus?.size
+      ? [rule(`.k-menu:is(${[...menus].map((c) => `.${c}`).join(", ")})`, [
+          "position: static",
+          "inset: auto",
+          "max-height: none",
+          "padding: 0",
+          "border: 0",
+          "background-color: transparent",
+          "overflow: visible",
+        ])]
+      : [];
+    const inner = [...inline, ...utilityRules(atoms.values(), name)].join("\n\n").replace(/^(?=.)/gm, "  ");
     blocks.push(`@media (min-width: ${Number((px / 16).toFixed(4))}em) {\n${inner}\n}`);
   }
 
