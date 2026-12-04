@@ -1,6 +1,6 @@
 {
   "name": "@kerfcss/kerf",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "A CSS framework that enforces your design system and accessibility at build time.",
   "homepage": "https://kerfcss.dev",
   "license": "MIT",
