@@ -35,6 +35,8 @@ import kerf from "@kerfcss/kerf/vite";
 export default { plugins: [kerf()] };
 ```
 
+`hover:` changes a colour or `round` on hover and keyboard focus (`s="card hover:bg-surface-raised"`), and its contrast is checked too.
+
 Images get a shape with `ratio 16:9`, fill it with `cover` or `contain`, and round with `round` (the brand radius) or `round full`.
 
 Plain HTML pages can share layouts and partials: `<kerf-layout src="_layouts/base.html">` wraps a page, `<kerf-include src="_partials/footer.html">` drops one in, and links to the current page get `aria-current="page"`.

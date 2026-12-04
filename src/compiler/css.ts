@@ -25,6 +25,8 @@ export interface Usage {
   atoms: Map<string, Atom>;
   /** Breakpoint name -> (atom class name -> atom), for md:pad 32 and the like. */
   responsive: Map<string, Map<string, Atom>>;
+  /** Atom class name -> atom, for hover:bg-accent and the like. */
+  hover: Map<string, Atom>;
   /** Markup has form fields, so the stylesheet includes their base styles. */
   fields: boolean;
   /** Markup has code (pre, code, kbd, samp). */
@@ -36,11 +38,15 @@ export interface Usage {
 }
 
 export function emptyUsage(): Usage {
-  return { components: new Map(), atoms: new Map(), responsive: new Map(), fields: false, code: false, tables: false, disclosures: false };
+  return { components: new Map(), atoms: new Map(), responsive: new Map(), hover: new Map(), fields: false, code: false, tables: false, disclosures: false };
 }
 
-/** Record a utility, at a breakpoint or not. */
-export function useAtom(usage: Usage, atom: Atom, bp?: string): void {
+/** Record a utility: at a breakpoint, on hover, or everywhere. */
+export function useAtom(usage: Usage, atom: Atom, bp?: string, state?: "hover"): void {
+  if (state) {
+    usage.hover.set(atomClass(atom, state), atom);
+    return;
+  }
   if (!bp) {
     usage.atoms.set(atomClass(atom), atom);
     return;
@@ -55,6 +61,7 @@ export function mergeUsage(usages: Iterable<Usage>): Usage {
   const out = emptyUsage();
   for (const u of usages) {
     for (const [k, a] of u.atoms) out.atoms.set(k, a);
+    for (const [k, a] of u.hover) out.hover.set(k, a);
     out.fields ||= u.fields;
     out.code ||= u.code;
     out.tables ||= u.tables;
@@ -409,6 +416,17 @@ function listLayoutRule(usage: Usage): string {
   return rule(`:where(ul, ol):where(${classes.join(", ")})`, ["list-style: none", "padding-inline-start: 0"]);
 }
 
+/**
+ * On hover a border changes colour only: a whole new 1px border would move
+ * everything after it.
+ */
+function hoverDeclarations(a: Atom, sys: System): string[] {
+  if (a.prop === "border") return [`border-color: ${role(a.value)}`];
+  if (a.prop === "border-t") return [`border-top-color: ${role(a.value)}`];
+  if (a.prop === "border-b") return [`border-bottom-color: ${role(a.value)}`];
+  return atomDeclarations(a, sys);
+}
+
 /** Ratios widest first, for a stable stylesheet: 21:9, 16:9, 4:3, 1:1, 9:16. */
 function ratioOrder(value: string): number {
   const [w, h] = value.split(":").map(Number) as [number, number];
@@ -520,6 +538,24 @@ export function buildCss(usage: Usage, sys: System): string {
     return out;
   };
   blocks.push(...utilityRules(usage.atoms.values()));
+
+  // Hover, after the utilities it changes. Keyboard focus gets the same look
+  // (on the element, or on a link or button inside it, such as a table row's),
+  // so hover is never mouse-only; the pointer only where it can really hover,
+  // so a tap on a phone doesn't leave it stuck.
+  if (usage.hover.size) {
+    const hovers = [...usage.hover.values()].sort((x, y) => order(x) - order(y));
+    const focus: string[] = [];
+    const pointer: string[] = [];
+    for (const a of hovers) {
+      const cls = `.${atomClass(a, "hover")}`;
+      const decls = hoverDeclarations(a, sys);
+      focus.push(rule(`${cls}:focus-visible,\n${cls}:has(:focus-visible)`, decls));
+      pointer.push(rule(`${cls}:hover`, decls));
+    }
+    blocks.push(...focus);
+    blocks.push(`@media (hover: hover) {\n${pointer.join("\n\n").replace(/^(?=.)/gm, "  ")}\n}`);
+  }
 
   // Breakpoints last, smallest first: mobile-first, so wider screens win.
   for (const { name, px } of sys.breakpoints) {

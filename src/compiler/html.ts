@@ -16,6 +16,11 @@ interface Context {
   bg: string;
   px: number;
   weight: number;
+  /**
+   * The background on hover, when this element or an ancestor changes it
+   * (hover:bg-…) and nothing in between has a background of its own.
+   */
+  hoverBg?: string;
 }
 
 interface Edit {
@@ -257,17 +262,24 @@ export function compileHtml(
     // else is checked here.
     const isLink =
       el.tagName === "a" && el.attrs.some((a) => a.name === "href") && has(sys.theme.roles, "text-link");
-    const checkLink = (c: Context) => {
-      if (c.bg.startsWith("surface")) return;
+    /** A child can't fix a parent's hover: the parent needs a hover background its text can be read on. */
+    const parentHoverFix = has(sys.theme.roles, "surface-raised") ? "a lighter hover background on the parent, e.g. hover:bg-surface-raised" : "a lighter hover background on the parent";
+    const checkLink = (c: Context, hoverBg?: string) => {
       const large = isLargeText(c.px, c.weight);
-      const d = checkPair("text-link", c.bg, sys.theme, { level: sys.level, large });
-      if (d) diagnostics.push({ ...d, ...where(loc) });
+      if (!c.bg.startsWith("surface")) {
+        const d = checkPair("text-link", c.bg, sys.theme, { level: sys.level, large });
+        if (d) diagnostics.push({ ...d, ...where(loc) });
+      }
+      if (hoverBg) {
+        const d = checkPair("text-link", hoverBg, sys.theme, { level: sys.level, large });
+        if (d) diagnostics.push({ ...d, ...where(loc), message: `when its parent is hovered: ${d.message}`, suggestion: parentHoverFix });
+      }
     };
 
     if (!sAttr && !classAttr?.value.includes("k-")) {
       // A dynamic s= is left in place (already reported).
       if (!isLink) return ctx;
-      checkLink(ctx);
+      checkLink(ctx, ctx.hoverBg);
       return { ...ctx, fg: "text-link" };
     }
 
@@ -284,18 +296,21 @@ export function compileHtml(
     /** Base (all widths) utilities by prop; breakpoint ones are tracked separately. */
     const atoms = new Map<string, Atom>();
     const atBreakpoints: Array<{ atom: Atom; bp: string }> = [];
+    /** hover: utilities by prop. */
+    const onHover = new Map<string, Atom>();
     const seen = new Map<string, Atom>();
     const components = items.filter((i) => i.kind === "component");
     for (const item of items) {
       if (item.kind !== "atom") continue;
-      const key = `${item.bp ?? ""}:${item.atom.prop}`;
+      const key = `${item.bp ?? item.state ?? ""}:${item.atom.prop}`;
       const prev = seen.get(key);
       if (prev && atomClass(prev) !== atomClass(item.atom)) {
-        const where = item.bp ? `${item.bp}:` : "";
+        const where = item.bp ? `${item.bp}:` : item.state ? `${item.state}:` : "";
         report([{ message: `${where}${item.atom.prop} set twice (${prev.value} and ${item.atom.value})` }], line);
       }
       seen.set(key, item.atom);
-      if (item.bp) atBreakpoints.push({ atom: item.atom, bp: item.bp });
+      if (item.state) onHover.set(item.atom.prop, item.atom);
+      else if (item.bp) atBreakpoints.push({ atom: item.atom, bp: item.bp });
       else atoms.set(item.atom.prop, item.atom);
     }
     // show is display: revert, so on an element that is also a stack/row/grid
@@ -321,7 +336,7 @@ export function compileHtml(
 
     // Record usage for the stylesheet.
     for (const item of items) {
-      if (item.kind === "atom") useAtom(usage, item.atom, item.bp);
+      if (item.kind === "atom") useAtom(usage, item.atom, item.bp, item.state);
       else {
         const set = usage.components.get(item.name) ?? new Set();
         item.variants.forEach((v) => set.add(v));
@@ -371,8 +386,13 @@ export function compileHtml(
     };
 
     const setsColour = fg || bg || props.fg || props.bg;
+    const ownBg = bg ?? props.bg;
+    const hoverFg = onHover.get("fg")?.value as string | undefined;
+    const hoverBg = onHover.get("bg")?.value as string | undefined;
+    // A parent's hover background shows through only if this has none of its own.
+    const parentHoverBg = ownBg ? undefined : ctx.hoverBg;
     if (linkColour && !bg && !props.bg) {
-      checkLink(next);
+      checkLink(next, hoverFg || hoverBg ? undefined : parentHoverBg);
     } else if (setsColour) {
       const large = isLargeText(next.px, next.weight);
       // The config check already covered the component on its own (on surface,
@@ -390,6 +410,35 @@ export function compileHtml(
         if (d) diagnostics.push({ ...d, ...where(line) });
       }
     }
+
+    // Hover: the element's own hover colours, or its own text on a parent's hover background.
+    const large = isLargeText(next.px, next.weight);
+    if (hoverFg || hoverBg) {
+      const d = checkPair(hoverFg ?? next.fg, hoverBg ?? next.bg, sys.theme, { level: sys.level, large });
+      if (d) {
+        // "fg:on-accent" becomes "hover:on-accent": the fix is the hover colour.
+        const fix = d.suggestion?.startsWith("fg:") ? `hover:${d.suggestion.slice(3)}` : d.suggestion;
+        diagnostics.push({ ...d, ...where(line), message: `hover: ${d.message}`, suggestion: fix });
+      }
+    } else if (parentHoverBg && (fg || props.fg) && !linkColour) {
+      const d = checkPair(next.fg, parentHoverBg, sys.theme, { level: sys.level, large });
+      if (d) diagnostics.push({ ...d, ...where(line), message: `when its parent is hovered: ${d.message}`, suggestion: parentHoverFix });
+    }
+    // hover:border changes a border's colour, so there has to be one.
+    for (const side of ["border", "border-t", "border-b"] as const) {
+      const h = onHover.get(side);
+      const has = atoms.has(side) || atoms.has("border") || !!props.border;
+      if (h && !has) {
+        diagnostics.push({
+          rule: "syntax",
+          severity: "warning",
+          ...where(line),
+          message: `hover:${side}-${h.value} does nothing: it changes the colour of a border, and this element has none`,
+          suggestion: `${side}-border hover:${side}-${h.value}`,
+        });
+      }
+    }
+    next.hoverBg = hoverBg ?? parentHoverBg;
     return next;
   };
 
@@ -476,7 +525,7 @@ export function compileHtml(
       const r = parseClasses(m[0], sys, { partial: true });
       report(r.problems, s + m.index!);
       for (const item of r.items) {
-        if (item.kind === "atom") useAtom(usage, item.atom, item.bp);
+        if (item.kind === "atom") useAtom(usage, item.atom, item.bp, item.state);
         else {
           const set = usage.components.get(item.name) ?? new Set();
           item.variants.forEach((v) => set.add(v));

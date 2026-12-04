@@ -75,6 +75,13 @@ export const RATIO = /^([1-9]\d{0,3})[:/-]([1-9]\d{0,3})$/;
 export const ROUNDS = ["brand", "full"] as const;
 export type Round = (typeof ROUNDS)[number];
 
+/**
+ * `hover:` changes only these: colours, and corners. Anything that changes
+ * size or position would make the page jump under the pointer.
+ */
+export const HOVER_PROPS = ["fg", "bg", "border", "border-t", "border-b", "round"] as const;
+export const HOVER = "hover";
+
 /** Props that take a colour role: text, background, and borders (all sides, top, bottom). */
 export const COLOUR_PROPS = ["fg", "bg", "border", "border-t", "border-b"] as const;
 export type ColourProp = (typeof COLOUR_PROPS)[number];
@@ -382,8 +389,8 @@ export function buildSystem(
   // Breakpoint names end at the first dash in a class (k-md-pad-16), so no
   // dashes, and they can't be a utility word.
   for (const { name, px } of system.breakpoints) {
-    if (!/^[a-z][a-z0-9]*$/.test(name) || (PROPS as readonly string[]).includes(name)) {
-      diagnostics.push(err(`breakpoints.${name} — use lowercase letters and digits, not a utility name (e.g. sm, md, tablet)`));
+    if (!/^[a-z][a-z0-9]*$/.test(name) || (PROPS as readonly string[]).includes(name) || name === HOVER) {
+      diagnostics.push(err(`breakpoints.${name} — use lowercase letters and digits, not a utility name or "hover" (e.g. sm, md, tablet)`));
     }
     if (!(Number.isFinite(px) && px > 0)) {
       diagnostics.push(err(`breakpoints.${name} — must be a width in px greater than 0, got ${JSON.stringify(px)}`));

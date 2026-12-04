@@ -2,6 +2,8 @@ import { closest, has } from "../util.js";
 import {
   COLOUR_PROPS,
   FLAGS,
+  HOVER,
+  HOVER_PROPS,
   KEYWORD_PROPS,
   MAX_COLUMNS,
   NUMBER_PROPS,
@@ -21,8 +23,11 @@ import {
 } from "./system.js";
 
 export type Item =
-  /** A utility; `bp` set when it only applies from that breakpoint up. */
-  | { kind: "atom"; atom: Atom; bp?: string }
+  /**
+   * A utility; `bp` set when it only applies from that breakpoint up, `state`
+   * when only on hover (and keyboard focus).
+   */
+  | { kind: "atom"; atom: Atom; bp?: string; state?: typeof HOVER }
   | { kind: "component"; name: string; variants: string[] };
 
 export interface Parsed {
@@ -59,6 +64,8 @@ function vocabulary(sys: System, component?: string): string[] {
 }
 
 const hasBreakpoint = (sys: System, name: string) => sys.breakpoints.some((b) => b.name === name);
+const isHoverProp = (p: Prop) => (HOVER_PROPS as readonly string[]).includes(p);
+const HOVER_ONLY = `hover: changes colours and round only (${HOVER_PROPS.join(", ")}): size and position would make the page jump under the pointer`;
 
 /**
  * Parse an `s=` value: whitespace-separated items.
@@ -79,6 +86,7 @@ const hasBreakpoint = (sys: System, name: string) => sys.breakpoints.some((b) =>
  *   round  round full   corners in the brand radius; a circle or pill
  *   hide  show          display none / the element's own display
  *   md:row 24  lg:3xl   from a breakpoint up (layout, spacing and type only)
+ *   hover:bg-accent     on hover and keyboard focus (colours and round only)
  */
 export function parseS(value: string, sys: System): Parsed {
   const tokens = value.trim().split(/\s+/).filter(Boolean);
@@ -102,10 +110,18 @@ export function parseS(value: string, sys: System): Parsed {
       continue;
     }
 
-    // Breakpoint prefix: "md:pad 32".
+    // Breakpoint prefix: "md:pad 32"; or the hover state: "hover:bg-accent".
     let bp: string | undefined;
+    let state: typeof HOVER | undefined;
     const colon = t.indexOf(":");
-    if (colon !== -1) {
+    if (colon !== -1 && t.slice(0, colon) === HOVER) {
+      state = HOVER;
+      t = t.slice(colon + 1);
+      if (!t) {
+        problems.push({ message: `"hover:" needs a colour after it, e.g. hover:bg-surface-raised` });
+        continue;
+      }
+    } else if (colon !== -1) {
       bp = t.slice(0, colon);
       t = t.slice(colon + 1);
       if (!hasBreakpoint(sys, bp)) {
@@ -123,10 +139,18 @@ export function parseS(value: string, sys: System): Parsed {
         problems.push({ message: `"${bp}:" needs a utility after it, e.g. ${bp}:pad 32` });
         continue;
       }
+      if (t.startsWith(`${HOVER}:`)) {
+        problems.push({ message: `${bp}:${t} — hover can't change by breakpoint (its colours are checked once per element)`, suggestion: t });
+        continue;
+      }
     }
-    const where = bp ? `${bp}:` : "";
+    const where = bp ? `${bp}:` : state ? `${state}:` : "";
 
     const atom = (prop: Prop, v: unknown) => {
+      if (state && !isHoverProp(prop)) {
+        problems.push({ message: `${where}${tokens[i]!.slice(colon + 1)} — ${HOVER_ONLY}` });
+        return;
+      }
       if (bp && isColourProp(prop)) {
         problems.push({
           message: `${where}${tokens[i]!.slice(colon + 1)} — colours can't change by breakpoint (contrast is checked once per element)`,
@@ -134,8 +158,8 @@ export function parseS(value: string, sys: System): Parsed {
         return;
       }
       const r = validateAtom(prop, v, sys);
-      if (isProblem(r)) problems.push(bp ? { ...r, message: `${where}${r.message}` } : r);
-      else items.push(bp ? { kind: "atom", atom: r, bp } : { kind: "atom", atom: r });
+      if (isProblem(r)) problems.push(where ? { ...r, message: `${where}${r.message}` } : r);
+      else items.push(bp ? { kind: "atom", atom: r, bp } : state ? { kind: "atom", atom: r, state } : { kind: "atom", atom: r });
     };
 
     if (isFlag(t)) {
@@ -178,6 +202,10 @@ export function parseS(value: string, sys: System): Parsed {
     } else if (isNumber(t)) {
       problems.push({ message: `${where}${t} — a number needs a property before it (${NUMBER_PROPS.join(", ")})` });
     } else if (has(sys.components, t)) {
+      if (state) {
+        problems.push({ message: `${where}${t} — ${HOVER_ONLY}` });
+        continue;
+      }
       if (bp) {
         problems.push({ message: `${where}${t} — components can't change by breakpoint; use ${bp}: on utilities` });
         continue;
@@ -222,7 +250,8 @@ export function atomClass(a: Atom, bp?: string): string {
 }
 
 export function itemClasses(item: Item): string[] {
-  if (item.kind === "atom") return [atomClass(item.atom, item.bp)];
+  // k-hover-bg-accent: named like a breakpoint class; "hover" can't be a breakpoint.
+  if (item.kind === "atom") return [atomClass(item.atom, item.bp ?? item.state)];
   return [`k-${item.name}`, ...item.variants.map((v) => `k-${item.name}--${v}`)];
 }
 
@@ -273,9 +302,17 @@ export function parseClasses(value: string, sys: System, { partial = false } = {
       continue;
     }
 
-    // k-md-pad-16: a breakpoint, then a utility.
+    // k-md-pad-16: a breakpoint, then a utility; k-hover-bg-accent: the hover state.
     const dash = rest.indexOf("-");
     const bp = dash > 0 ? rest.slice(0, dash) : "";
+    if (bp === HOVER) {
+      const r = parseAtomClass(rest.slice(dash + 1), sys);
+      if (r === undefined) unknown();
+      else if (isProblem(r)) problems.push({ ...r, message: `class "${cls}": ${r.message}` });
+      else if (!isHoverProp(r.prop)) problems.push({ message: `class "${cls}": ${HOVER_ONLY}` });
+      else items.push({ kind: "atom", atom: r, state: HOVER });
+      continue;
+    }
     const responsive = bp && hasBreakpoint(sys, bp) ? rest.slice(dash + 1) : undefined;
 
     const r = parseAtomClass(responsive ?? rest, sys);
