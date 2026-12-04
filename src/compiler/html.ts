@@ -143,6 +143,7 @@ export function compileHtml(
       }
       if (!component && ["pre", "code", "kbd", "samp"].includes(node.tagName)) usage.code = true;
       if (!component && node.tagName === "table") usage.tables = true;
+      if (!component && node.tagName === "summary") usage.disclosures = true;
       if (!component && isField(node)) {
         usage.fields = true;
         fields.push({ el: node, at: tag, inLabel, unknown: spread });

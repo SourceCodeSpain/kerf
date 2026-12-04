@@ -19,9 +19,11 @@ export type Weight = keyof typeof WEIGHTS;
  * Layout words that take no value: `screen` (at least the viewport's
  * height), `center` (centres its content both ways), `measure` (a readable
  * line length), `scroll` (scrolls sideways inside itself, for wide tables
- * and code), `hide` and `show` (usually with a breakpoint: "hide md:show").
+ * and code), `hide` and `show` (usually with a breakpoint: "hide md:show"),
+ * `visually-hidden` (read by screen readers, shown only while it or something
+ * inside it has keyboard focus: skip links).
  */
-export const FLAGS = ["screen", "center", "measure", "scroll", "sticky", "mono", "show", "hide"] as const;
+export const FLAGS = ["screen", "center", "measure", "scroll", "sticky", "mono", "show", "hide", "visually-hidden"] as const;
 export type Flag = (typeof FLAGS)[number];
 export const isFlag = (p: string): p is Flag => (FLAGS as readonly string[]).includes(p);
 
@@ -106,6 +108,7 @@ export const PROPS: readonly Prop[] = [
   "border-b",
   "show",
   "hide",
+  "visually-hidden",
 ];
 
 export const DEFAULT_COMPONENTS: Record<string, ComponentDef> = {

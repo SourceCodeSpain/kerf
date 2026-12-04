@@ -544,3 +544,44 @@ describe("lists with a layout", () => {
     expect(one(`<ul s="pad 16"><li>a</li></ul>`).css).not.toContain(":where(ul, ol):where(");
   });
 });
+
+describe("visually-hidden", () => {
+  test("hidden but read aloud, and shown while it has keyboard focus", () => {
+    const r = one(`<a href="#main" s="visually-hidden pad 12">Skip to content</a>\n<main id="main">x</main>`);
+    expect(r.diagnostics).toEqual([]);
+    expect(r.html).toContain(`class="k-visually-hidden k-pad-12"`);
+    expect(r.css).toMatch(/\.k-visually-hidden:not\(:focus, :focus-within\) \{\n {2}position: absolute;[^}]*clip-path: inset\(50%\);/);
+    expect(parseS("visualy-hidden", sys).problems[0]?.suggestion).toBe("visually-hidden");
+  });
+
+  test("works at a breakpoint and as a hand-written class", () => {
+    const r = one(`<span s="md:visually-hidden">a</span><span class="k-visually-hidden">b</span>`);
+    expect(r.diagnostics).toEqual([]);
+    expect(r.css).toContain(".k-md-visually-hidden:not(:focus, :focus-within) {");
+  });
+});
+
+describe("links and controls for touch and keyboard", () => {
+  test("links in a nav are as tall as a tap target", () => {
+    expect(one(`<nav><a href="/">Home</a></nav>`).css).toContain(
+      ":where(nav a[href]) {\n  display: inline-flex;\n  align-items: center;\n  min-height: 2.75rem;\n}",
+    );
+  });
+
+  test("links get the accent focus ring", () => {
+    expect(one(`<a href="/">x</a>`).css).toContain(
+      ":where(a[href]):focus-visible {\n  outline: 2px solid var(--k-accent);",
+    );
+  });
+
+  test("a summary gets a tap target and focus ring, only when a page has one", () => {
+    expect(one(`<details><summary>More</summary>x</details>`).css).toContain(
+      ":where(summary) {\n  min-height: 2.75rem;\n  cursor: pointer;\n}",
+    );
+    expect(one(`<p>x</p>`).css).not.toContain("summary");
+  });
+
+  test("code blocks are a step smaller than the text around them", () => {
+    expect(one(`<pre><code>x</code></pre>`).css).toMatch(/:where\(pre\) \{[^}]*font-size: 0\.875em;/);
+  });
+});

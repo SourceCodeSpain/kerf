@@ -31,10 +31,12 @@ export interface Usage {
   code: boolean;
   /** Markup has tables. */
   tables: boolean;
+  /** Markup has <summary> (in <details>). */
+  disclosures: boolean;
 }
 
 export function emptyUsage(): Usage {
-  return { components: new Map(), atoms: new Map(), responsive: new Map(), fields: false, code: false, tables: false };
+  return { components: new Map(), atoms: new Map(), responsive: new Map(), fields: false, code: false, tables: false, disclosures: false };
 }
 
 /** Record a utility, at a breakpoint or not. */
@@ -56,6 +58,7 @@ export function mergeUsage(usages: Iterable<Usage>): Usage {
     out.fields ||= u.fields;
     out.code ||= u.code;
     out.tables ||= u.tables;
+    out.disclosures ||= u.disclosures;
     for (const [bp, atoms] of u.responsive) {
       const map = out.responsive.get(bp) ?? new Map<string, Atom>();
       for (const [k, a] of atoms) map.set(k, a);
@@ -148,6 +151,20 @@ export function atomDeclarations(a: Atom, sys: System): string[] {
     case "show":
       // Back to the element's own display (block for div, inline for span…).
       return ["display: revert"];
+    case "visually-hidden":
+      // Off screen but read aloud; the rule only applies while it has no
+      // keyboard focus (see utilityRules), so a skip link appears when tabbed to.
+      return [
+        "position: absolute",
+        "width: 1px",
+        "height: 1px",
+        "margin: -1px",
+        "padding: 0",
+        "overflow: hidden",
+        "clip-path: inset(50%)",
+        "white-space: nowrap",
+        "border: 0",
+      ];
     case "text": {
       const s = sys.text.get(a.value)!;
       const decls = [`font-size: ${fontSize(s)}`, `line-height: ${s.lineHeight}`];
@@ -339,12 +356,22 @@ function codeRules(sys: System): string[] {
       `border: ${edge}`,
       "border-radius: var(--k-radius)",
       "tab-size: 2",
+      // A step smaller than the text around it: more of each line fits on a phone.
+      "font-size: 0.875em",
     ]),
     rule(":where(:not(pre) > code)", [
       `background-color: ${raised}`,
       "padding: 0.1em 0.3em",
       "border-radius: var(--k-radius)",
     ]),
+  ];
+}
+
+/** <details>: the summary is a control, so it gets a tap target, a pointer and a focus ring. */
+function disclosureRules(sys: System, ring: string): string[] {
+  return [
+    rule(":where(summary)", [`min-height: ${rem(sys.tapTarget)}`, "cursor: pointer"]),
+    rule(":where(summary):focus-visible", [`outline: 2px solid ${ring}`, "outline-offset: 2px"]),
   ];
 }
 
@@ -375,6 +402,7 @@ function listLayoutRule(usage: Usage): string {
 }
 
 export function buildCss(usage: Usage, sys: System): string {
+  const ring = has(sys.theme.roles, "accent") ? "var(--k-accent)" : "var(--k-text)";
   const shades = usedShades(usage, sys);
   const dark = rootVariables("dark", sys, shades);
   const blocks: string[] = [
@@ -403,11 +431,15 @@ export function buildCss(usage: Usage, sys: System): string {
     // A lighter underline, clear of descenders; thicker on hover.
     rule(":where(a[href])", ["text-decoration-thickness: 1px", "text-underline-offset: 0.2em"]),
     rule(":where(a[href]:hover)", ["text-decoration-thickness: 2px"]),
+    // The same focus ring as buttons and fields, instead of the browser's thin default.
+    rule(":where(a[href]):focus-visible", [`outline: 2px solid ${ring}`, "outline-offset: 2px", "border-radius: 2px"]),
     // Links in a <nav> are known to be links by where they are (WCAG 1.4.1
     // covers links in text): no underline until hovered. The current page
     // stands out in the text colour, bold.
     rule(":where(nav a[href])", ["text-decoration: none"]),
     rule(":where(nav a[href]:hover)", ["text-decoration: underline"]),
+    // They are tapped on their own, not inside a sentence: as tall as a tap target.
+    rule(":where(nav a[href])", ["display: inline-flex", "align-items: center", `min-height: ${rem(sys.tapTarget)}`]),
     rule(':where(nav a[aria-current="page"])', ["color: var(--k-text)", "font-weight: 600"]),
     // Lists in a <nav> are menus: no bullets or indent.
     rule(":where(nav ul, nav ol)", ["list-style: none", "padding: 0", "margin: 0"]),
@@ -419,6 +451,7 @@ export function buildCss(usage: Usage, sys: System): string {
     ...(usage.fields ? fieldRules(sys) : []),
     ...(usage.code ? codeRules(sys) : []),
     ...(usage.tables ? tableRules() : []),
+    ...(usage.disclosures ? disclosureRules(sys, ring) : []),
   ].filter(Boolean);
 
   // --k-align must not inherit: a row inside an "align start" stack keeps
@@ -456,7 +489,8 @@ export function buildCss(usage: Usage, sys: System): string {
   const utilityRules = (atoms: Iterable<Atom>, bp?: string) => {
     const out: string[] = [];
     for (const a of [...atoms].sort((x, y) => order(x) - order(y))) {
-      out.push(rule(`.${atomClass(a, bp)}`, atomDeclarations(a, sys)));
+      const focusable = a.prop === "visually-hidden" ? ":not(:focus, :focus-within)" : "";
+      out.push(rule(`.${atomClass(a, bp)}${focusable}`, atomDeclarations(a, sys)));
       // A stack or row owns the space between its children: default margins
       // (h1, p…) would otherwise add to the gap.
       if (a.prop === "stack" || a.prop === "row") {
