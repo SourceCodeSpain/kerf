@@ -93,5 +93,6 @@ describe("images", () => {
     const { css } = one(`<img src="a.png" alt="">`);
     expect(css).toContain(":where(img, video) {\n  max-width: 100%;\n  height: auto;\n}");
     expect(css).toContain(":where(svg, canvas, iframe) {\n  max-width: 100%;\n}");
+    expect(css).toContain(":where(figure) {\n  margin-inline: 0;\n}");
   });
 });

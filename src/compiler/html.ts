@@ -206,6 +206,32 @@ export function compileHtml(
     }
   };
 
+  /**
+   * cover and contain: object-fit, so only images and videos have something
+   * to fit, and only into a shape set apart from their own (ratio, or a
+   * screen's height). Otherwise they change nothing, which is easy to miss.
+   */
+  const checkFit = (el: Element, items: Item[], at: Loc) => {
+    const atoms = items.flatMap((i) => (i.kind === "atom" ? [i] : []));
+    const fit = atoms.find((i) => i.atom.prop === "cover" || i.atom.prop === "contain");
+    if (!fit) return;
+    const word = fit.atom.prop;
+    if (atoms.some((i) => i.atom.prop === (word === "cover" ? "contain" : "cover"))) {
+      report([{ message: "cover and contain together — pick one" }], at);
+      return;
+    }
+    const warn = (message: string, suggestion: string) =>
+      diagnostics.push({ rule: "media", severity: "warning", ...where(at), message, suggestion });
+    const tag = el.sourceCodeLocation?.startTag;
+    const component = !!tag && /^<[A-Z]/.test(source.slice(tag.startOffset, tag.endOffset));
+    if (component || el.tagName.includes("-")) return;
+    if (!["img", "video", "object", "embed"].includes(el.tagName)) {
+      warn(`${word} on <${el.tagName}> does nothing: it fits an image or video into its box`, `${word} on the <img> or <video> itself`);
+    } else if (!atoms.some((i) => i.atom.prop === "ratio" || i.atom.prop === "screen")) {
+      warn(`${word} without ratio does nothing: the ${el.tagName === "video" ? "video" : "image"} keeps its own shape`, `ratio 16:9 ${word}`);
+    }
+  };
+
   const element = (el: Element, ctx: Context): Context => {
     let sAttr = el.attrs.find((a) => a.name === "s");
     const classAttr = el.attrs.find((a) => classNames.includes(a.name));
@@ -288,6 +314,8 @@ export function compileHtml(
         suggestion: `${at}${word}`,
       }], line);
     }
+    checkFit(el, items, line);
+
     const names = [...new Set(components.map((c) => c.name))];
     if (names.length > 1) report([{ message: `one component per element, found ${names.join(" and ")}` }], line);
 
@@ -411,6 +439,14 @@ export function compileHtml(
           fail("names", `<${tag === "button" ? "button" : 'input type="button"'}> has no name`, tag === "button" ? `text in it (visually-hidden if it shows only an icon), or aria-label` : `value="…"`);
         } else if (tag === "html" && el.sourceCodeLocation && !hasValue(el, "lang")) {
           fail("lang", `<html> has no lang: screen readers would guess the language`, `<html lang="en">`);
+        }
+        // Without both, the browser can't reserve the image's space before it
+        // loads, so the page jumps (layout shift, a Core Web Vital).
+        if (tag === "img" && !attr(el, "hidden")) {
+          const missing = ["width", "height"].filter((n) => !hasValue(el, n));
+          if (missing.length) {
+            fail("media", `<img> has no ${missing.join(" or ")}: the page jumps when it loads`, `width="…" height="…" (the file's size in px; s="ratio …" to show it in another shape)`);
+          }
         }
         const h = /^h([1-6])$/.exec(tag);
         if (h) {

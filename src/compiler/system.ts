@@ -21,9 +21,10 @@ export type Weight = keyof typeof WEIGHTS;
  * line length), `scroll` (scrolls sideways inside itself, for wide tables
  * and code), `hide` and `show` (usually with a breakpoint: "hide md:show"),
  * `visually-hidden` (read by screen readers, shown only while it or something
- * inside it has keyboard focus: skip links).
+ * inside it has keyboard focus: skip links), `cover` and `contain` (how an
+ * image or video fills the shape `ratio` gives it).
  */
-export const FLAGS = ["screen", "center", "measure", "scroll", "sticky", "mono", "show", "hide", "visually-hidden"] as const;
+export const FLAGS = ["screen", "center", "measure", "scroll", "sticky", "mono", "cover", "contain", "show", "hide", "visually-hidden"] as const;
 export type Flag = (typeof FLAGS)[number];
 export const isFlag = (p: string): p is Flag => (FLAGS as readonly string[]).includes(p);
 
@@ -68,6 +69,12 @@ export function keywordGuess(prop: KeywordProp, word: string): string | undefine
 
 export const DEFAULT_WIDTHS = [320, 480, 640, 768, 1024, 1280];
 
+/** `ratio 16:9`: width and height, whole numbers, as written in s=. */
+export const RATIO = /^([1-9]\d{0,3})[:/-]([1-9]\d{0,3})$/;
+/** `round` uses the brand radius; `round full` makes a circle or pill. */
+export const ROUNDS = ["brand", "full"] as const;
+export type Round = (typeof ROUNDS)[number];
+
 /** Props that take a colour role: text, background, and borders (all sides, top, bottom). */
 export const COLOUR_PROPS = ["fg", "bg", "border", "border-t", "border-b"] as const;
 export type ColourProp = (typeof COLOUR_PROPS)[number];
@@ -80,7 +87,9 @@ export type Atom =
   | { prop: "justify"; value: Justify }
   | { prop: "text"; value: string }
   | { prop: "weight"; value: Weight }
-  | { prop: ColourProp; value: string };
+  | { prop: ColourProp; value: string }
+  | { prop: "ratio"; value: string }
+  | { prop: "round"; value: Round };
 export type Prop = Atom["prop"];
 /**
  * CSS output order: later wins within a breakpoint. Layout (display) first,
@@ -106,6 +115,10 @@ export const PROPS: readonly Prop[] = [
   "border",
   "border-t",
   "border-b",
+  "ratio",
+  "cover",
+  "contain",
+  "round",
   "show",
   "hide",
   "visually-hidden",
@@ -262,6 +275,21 @@ export function validateAtom(prop: Prop, value: unknown, sys: System): Atom | Pr
       return { message: `${prop} ${n} — not in space scale`, suggestion: nearestInScale(n, sys.space) };
     }
     return { prop: prop as SpaceProp, value: n };
+  }
+  if (prop === "ratio") {
+    const m = RATIO.exec(String(value ?? ""));
+    if (!m) {
+      return {
+        message: value === undefined || value === "" ? "ratio needs width:height, e.g. ratio 16:9" : `ratio "${value}" — not width:height in whole numbers`,
+        suggestion: value === undefined || value === "" ? undefined : "ratio 16:9",
+      };
+    }
+    return { prop, value: `${m[1]}:${m[2]}` };
+  }
+  if (prop === "round") {
+    if (value === undefined || value === true || value === "" || value === "brand") return { prop, value: "brand" };
+    if (value === "full") return { prop, value: "full" };
+    return { message: `round "${value}" — use round (the brand radius) or round full`, suggestion: "round full" };
   }
   const v = String(value);
   if (prop === "text") {

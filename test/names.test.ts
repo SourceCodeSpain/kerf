@@ -4,7 +4,9 @@ import { compile, type KerfConfig } from "../src/index.js";
 const config: KerfConfig = { brand: { hue: 250 } };
 const one = (source: string, path = "page.html") => {
   const r = compile(config, [{ path, source }]);
-  return { ...r, found: r.diagnostics.map((d) => [d.line, d.rule, d.severity, d.message]) };
+  // Image sizes are checked in media.test.ts.
+  const named = r.diagnostics.filter((d) => d.rule !== "media");
+  return { ...r, found: named.map((d) => [d.line, d.rule, d.severity, d.message]) };
 };
 
 describe("names", () => {

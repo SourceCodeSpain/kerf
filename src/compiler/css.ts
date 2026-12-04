@@ -194,6 +194,14 @@ export function atomDeclarations(a: Atom, sys: System): string[] {
       return ["position: sticky", "top: 0", "align-self: start"];
     case "mono":
       return ["font-family: var(--k-font-mono)"];
+    case "ratio":
+      return [`aspect-ratio: ${a.value.replace(":", " / ")}`];
+    case "cover":
+      return ["object-fit: cover"];
+    case "contain":
+      return ["object-fit: contain"];
+    case "round":
+      return [`border-radius: ${a.value === "full" ? "9999px" : "var(--k-radius)"}`];
   }
 }
 
@@ -401,6 +409,12 @@ function listLayoutRule(usage: Usage): string {
   return rule(`:where(ul, ol):where(${classes.join(", ")})`, ["list-style: none", "padding-inline-start: 0"]);
 }
 
+/** Ratios widest first, for a stable stylesheet: 21:9, 16:9, 4:3, 1:1, 9:16. */
+function ratioOrder(value: string): number {
+  const [w, h] = value.split(":").map(Number) as [number, number];
+  return Math.round(10000 - Math.min(9999, (w / h) * 1000));
+}
+
 export function buildCss(usage: Usage, sys: System): string {
   const ring = has(sys.theme.roles, "accent") ? "var(--k-accent)" : "var(--k-text)";
   const shades = usedShades(usage, sys);
@@ -448,6 +462,8 @@ export function buildCss(usage: Usage, sys: System): string {
     // Media never wider than its container: a big image would make a phone page scroll sideways.
     rule(":where(img, video)", ["max-width: 100%", "height: auto"]),
     rule(":where(svg, canvas, iframe)", ["max-width: 100%"]),
+    // A figure's 40px side indent would squeeze its image in any layout; space comes from stack and gap.
+    rule(":where(figure)", ["margin-inline: 0"]),
     ...(usage.fields ? fieldRules(sys) : []),
     ...(usage.code ? codeRules(sys) : []),
     ...(usage.tables ? tableRules() : []),
@@ -483,6 +499,10 @@ export function buildCss(usage: Usage, sys: System): string {
           ? [...sys.text.keys()].indexOf(a.value)
           : a.prop === "weight"
             ? WEIGHTS[a.value]
+          : a.prop === "round"
+            ? (a.value === "full" ? 1 : 0)
+          : a.prop === "ratio"
+            ? ratioOrder(a.value)
             : Object.keys(sys.theme.roles).indexOf(a.value);
     return p * 100000 + v;
   };

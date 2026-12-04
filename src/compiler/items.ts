@@ -6,6 +6,7 @@ import {
   MAX_COLUMNS,
   NUMBER_PROPS,
   PROPS,
+  RATIO,
   SPACE_PROPS,
   isFlag,
   isKeywordProp,
@@ -45,6 +46,8 @@ function vocabulary(sys: System, component?: string): string[] {
     ...FLAGS,
     ...NUMBER_PROPS,
     ...Object.keys(KEYWORD_PROPS),
+    "ratio",
+    "round",
     ...sys.text.keys(),
     ...Object.keys(WEIGHTS),
     ...roles,
@@ -72,6 +75,8 @@ const hasBreakpoint = (sys: System, name: string) => sys.breakpoints.some((b) =>
  *   max 1024  measure   width: a centred column / readable line length
  *   grid 3  span 2      equal columns; an item spanning columns
  *   align start         align-items; justify between: justify-content
+ *   ratio 16:9  cover   a shape (aspect-ratio); how an image fills it (contain)
+ *   round  round full   corners in the brand radius; a circle or pill
  *   hide  show          display none / the element's own display
  *   md:row 24  lg:3xl   from a breakpoint up (layout, spacing and type only)
  */
@@ -91,6 +96,12 @@ export function parseS(value: string, sys: System): Parsed {
     }
     component = undefined;
 
+    // "16:9" on its own: a ratio missing its word, not a breakpoint named 16.
+    if (RATIO.test(t) && /[:/]/.test(t)) {
+      problems.push({ message: `${t} — a ratio needs ratio before it`, suggestion: `ratio ${t}` });
+      continue;
+    }
+
     // Breakpoint prefix: "md:pad 32".
     let bp: string | undefined;
     const colon = t.indexOf(":");
@@ -105,6 +116,7 @@ export function parseS(value: string, sys: System): Parsed {
         });
         if (isNumberProp(t) && isNumber(tokens[i + 1] ?? "")) i++;
         if (isKeywordProp(t) && (KEYWORD_PROPS[t] as readonly string[]).includes(tokens[i + 1] ?? "")) i++;
+        if ((t === "ratio" && RATIO.test(tokens[i + 1] ?? "")) || (t === "round" && tokens[i + 1] === "full")) i++;
         continue;
       }
       if (!t) {
@@ -147,6 +159,22 @@ export function parseS(value: string, sys: System): Parsed {
       } else {
         atom(t, undefined);
       }
+    } else if (t === "ratio") {
+      // "ratio 16:9"; a value that only looks wrong ("16x9") is still its value.
+      const next = tokens[i + 1];
+      if (next !== undefined && /^\d/.test(next)) {
+        atom("ratio", next);
+        i++;
+      } else {
+        atom("ratio", undefined);
+      }
+    } else if (t === "round") {
+      if (tokens[i + 1] === "full") {
+        atom("round", "full");
+        i++;
+      } else {
+        atom("round", "brand");
+      }
     } else if (isNumber(t)) {
       problems.push({ message: `${where}${t} — a number needs a property before it (${NUMBER_PROPS.join(", ")})` });
     } else if (has(sys.components, t)) {
@@ -183,7 +211,13 @@ export function parseS(value: string, sys: System): Parsed {
 
 /** k-pad-16, k-center, and with a breakpoint k-md-pad-16, k-md-center. */
 export function atomClass(a: Atom, bp?: string): string {
-  const base = isFlag(a.prop) ? a.prop : `${a.prop}-${a.value}`;
+  const base = isFlag(a.prop)
+    ? a.prop
+    : a.prop === "round"
+      ? a.value === "full" ? "round-full" : "round"
+      : a.prop === "ratio"
+        ? `ratio-${a.value.replace(":", "-")}`
+        : `${a.prop}-${a.value}`;
   return bp ? `k-${bp}-${base}` : `k-${base}`;
 }
 
@@ -198,6 +232,7 @@ const PROPS_BY_LENGTH = [...PROPS].sort((a, b) => b.length - a.length);
 /** Parse the part of a utility class after "k-" (and after any breakpoint). */
 function parseAtomClass(rest: string, sys: System): Atom | Problem | undefined {
   if (isFlag(rest)) return { prop: rest, value: true };
+  if (rest === "round") return { prop: "round", value: "brand" };
   const prop = PROPS_BY_LENGTH.find((p) => rest.startsWith(`${p}-`));
   if (!prop) return undefined;
   return validateAtom(prop, rest.slice(prop.length + 1), sys);
@@ -270,7 +305,7 @@ function closestClass(cls: string, sys: System): string | undefined {
   for (const [name, def] of Object.entries(sys.components)) {
     names.push(`k-${name}`, ...Object.keys(def.variants ?? {}).map((v) => `k-${name}--${v}`));
   }
-  const utilities: string[] = [...FLAGS];
+  const utilities: string[] = [...FLAGS, "round", "round-full", "ratio-16-9", "ratio-4-3", "ratio-1-1"];
   for (const s of sys.space) for (const p of SPACE_PROPS) utilities.push(`${p}-${s}`);
   for (const w of sys.widths) utilities.push(`max-${w}`);
   for (let n = 1; n <= MAX_COLUMNS; n++) utilities.push(`grid-${n}`, `span-${n}`);
