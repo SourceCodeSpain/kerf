@@ -37,6 +37,13 @@ const isModule = (f: string) => {
   return !!format && format !== "html";
 };
 
+/**
+ * One spelling per file, whoever names it: Vite's ids use forward slashes on
+ * every OS, while the folder walk and the dev watcher use backslashes on
+ * Windows.
+ */
+const key = (f: string) => (sep === "\\" ? f.replaceAll("\\", "/") : f);
+
 function splitQuery(id: string): [string, string] {
   const i = id.indexOf("?");
   return i === -1 ? [id, ""] : [id.slice(0, i), id.slice(i)];
@@ -69,6 +76,7 @@ export default function kerf(options: KerfPluginOptions = {}): Plugin {
 
   function compilePage(file: string, source: string): string {
     if (!system) return source;
+    file = key(file);
     const usage = emptyUsage();
     const r = compileHtml(source, display(root, file), system, usage, viteFormat(file) ?? "html");
     pages.set(file, { usage, diagnostics: r.diagnostics });
@@ -97,7 +105,7 @@ export default function kerf(options: KerfPluginOptions = {}): Plugin {
    */
   async function scan() {
     pages.clear();
-    const files = (await walk(root)).filter((f) => viteFormat(f) && !(outDir && f.startsWith(outDir + sep)));
+    const files = (await walk(root)).filter((f) => viteFormat(f) && !(outDir && key(f).startsWith(outDir + "/")));
     for (const f of files) compilePage(f, await readFile(f, "utf8"));
     refreshCss();
   }
@@ -134,7 +142,7 @@ export default function kerf(options: KerfPluginOptions = {}): Plugin {
 
     configResolved(config) {
       root = config.root;
-      outDir = resolve(root, config.build.outDir);
+      outDir = key(resolve(root, config.build.outDir));
       logger = config.logger;
     },
 
@@ -177,7 +185,7 @@ export default function kerf(options: KerfPluginOptions = {}): Plugin {
       if (id.includes("?") || id.includes("/node_modules/") || !isModule(id) || !system) return undefined;
       const out = compilePage(id, code);
       refreshCss();
-      const diagnostics = pages.get(id)?.diagnostics ?? [];
+      const diagnostics = pages.get(key(id))?.diagnostics ?? [];
       if (server) {
         log(diagnostics);
         const errors = diagnostics.filter((d) => d.severity === "error");
@@ -203,7 +211,7 @@ export default function kerf(options: KerfPluginOptions = {}): Plugin {
           tags.push({ tag: "link", attrs: { rel: "stylesheet", href: CSS_ID }, injectTo: "head" });
         }
         if (server) {
-          const diagnostics = [...configDiagnostics, ...(pages.get(ctx.filename)?.diagnostics ?? [])];
+          const diagnostics = [...configDiagnostics, ...(pages.get(key(ctx.filename))?.diagnostics ?? [])];
           const overlay = overlayTag(diagnostics);
           if (overlay) tags.push(overlay);
         }
@@ -216,8 +224,9 @@ export default function kerf(options: KerfPluginOptions = {}): Plugin {
       const configPath = () => loaded?.path;
       if (configPath()) s.watcher.add(configPath()!);
 
-      const onChange = async (file: string, removed = false) => {
-        if (file === configPath()) {
+      const onChange = async (changed: string, removed = false) => {
+        const file = key(changed);
+        if (file === key(configPath() ?? "")) {
           try {
             await loadSystem();
             await scan();
@@ -228,7 +237,7 @@ export default function kerf(options: KerfPluginOptions = {}): Plugin {
           s.ws.send({ type: "full-reload" });
           return;
         }
-        if (!viteFormat(file) || file.startsWith(outDir + sep)) return;
+        if (!viteFormat(file) || file.startsWith(outDir + "/")) return;
         if (removed) pages.delete(file);
         else compilePage(file, await readFile(file, "utf8"));
         refreshCss();

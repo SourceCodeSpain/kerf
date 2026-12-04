@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build, createServer, type InlineConfig } from "vite";
@@ -7,7 +7,9 @@ import kerf, { type KerfPluginOptions } from "../src/vite.js";
 
 let root: string;
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "kerf-vite-"));
+  // The real path: Vite resolves ids through symlinks (macOS /var) and
+  // Windows short names (RUNNER~1), and its build wants inputs under its root.
+  root = await realpath(await mkdtemp(join(tmpdir(), "kerf-vite-")));
 });
 afterEach(() => rm(root, { recursive: true, force: true }));
 
@@ -174,6 +176,9 @@ describe("vite dev server: components", () => {
       expect(sent).toContainEqual(expect.objectContaining({ type: "error", err: expect.objectContaining({ plugin: "kerf" }) }));
       const css = await server.transformRequest("/__kerf.css?direct");
       expect(css?.code).toContain(".k-weight-bold");
+      // The edit replaces what the first scan found (one entry per file, on
+      // Windows too, where the scan and Vite spell paths differently).
+      expect(css?.code).not.toContain(".k-pad-8");
     } finally {
       await server.close();
     }
