@@ -1,0 +1,217 @@
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { copyFile, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
+import { compile, expandIncludes, formatOf, hasIncludes, isPartial, type CompileResult, type SourceFile } from "../compiler/index.js";
+import type { KerfConfig } from "../config/index.js";
+import type { Diagnostic } from "../diagnostics.js";
+
+export const CONFIG_FILES = ["kerf.config.js", "kerf.config.mjs"];
+export const DEFAULTS = { input: "src", outDir: "dist", css: "kerf.css" } as const;
+
+/** Forward-slash path relative to cwd, for messages. */
+export function display(cwd: string, path: string): string {
+  const r = relative(cwd, path) || ".";
+  return r.split(sep).join("/");
+}
+
+export class ProjectError extends Error {}
+
+export interface LoadedConfig {
+  config: KerfConfig;
+  path: string;
+}
+
+export function findConfig(cwd: string, explicit?: string): string | undefined {
+  if (explicit) return resolve(cwd, explicit);
+  return CONFIG_FILES.map((f) => join(cwd, f)).find((p) => existsSync(p));
+}
+
+/** Import kerf.config.js and check its shape before anything uses it. */
+export async function loadConfig(cwd: string, explicit?: string): Promise<LoadedConfig> {
+  const path = findConfig(cwd, explicit);
+  if (!path || !existsSync(path)) {
+    throw new ProjectError(
+      explicit ? `config not found: ${explicit}` : `no kerf.config.js in ${display(process.cwd(), cwd)} — run "kerf init"`,
+    );
+  }
+  let mod: { default?: unknown };
+  try {
+    // Node caches imports by URL. A content hash in the query re-imports an
+    // edited config in long-running processes (watch mode, the Vite plugin).
+    const hash = createHash("sha1").update(await readFile(path)).digest("hex").slice(0, 12);
+    mod = await import(`${pathToFileURL(path).href}?v=${hash}`);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    const hint = /Cannot find (package|module) '@kerfcss\/kerf'/.test(msg) ? ` (is Kerf installed? npm i -D @kerfcss/kerf)` : "";
+    throw new ProjectError(`could not load ${display(cwd, path)}: ${msg}${hint}`);
+  }
+  const config = mod.default as KerfConfig | undefined;
+  const name = display(cwd, path);
+  if (!config || typeof config !== "object") {
+    throw new ProjectError(`${name} must export default defineConfig({ ... })`);
+  }
+  if (!config.brand || typeof config.brand.hue !== "number" || !Number.isFinite(config.brand.hue)) {
+    throw new ProjectError(`${name}: brand.hue must be a number (0–360), e.g. brand: { hue: 250 }`);
+  }
+  if (config.brand.chroma !== undefined && !(config.brand.chroma >= 0)) {
+    throw new ProjectError(`${name}: brand.chroma must be a number ≥ 0 (default 0.16)`);
+  }
+  for (const key of ["input", "outDir", "css"] as const) {
+    if (config[key] !== undefined && (typeof config[key] !== "string" || !config[key])) {
+      throw new ProjectError(`${name}: ${key} must be a non-empty string`);
+    }
+  }
+  return { config, path };
+}
+
+const SKIP_DIRS = new Set(["node_modules"]);
+
+/** Every file under `dir`, skipping node_modules and dot-folders. Sorted for stable output. */
+export async function walk(dir: string): Promise<string[]> {
+  const out: string[] = [];
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (!SKIP_DIRS.has(entry.name) && !entry.name.startsWith(".")) out.push(...(await walk(full)));
+    } else if (entry.isFile()) {
+      out.push(full);
+    }
+  }
+  return out.sort();
+}
+
+const isInside = (child: string, parent: string) => {
+  const r = relative(parent, child);
+  return r === "" || (!r.startsWith("..") && !isAbsolute(r));
+};
+
+export interface Paths {
+  input: string;
+  outDir: string;
+  css: string;
+}
+
+export function projectPaths(cwd: string, config: KerfConfig): Paths {
+  const input = resolve(cwd, config.input ?? DEFAULTS.input);
+  const outDir = resolve(cwd, config.outDir ?? DEFAULTS.outDir);
+  return { input, outDir, css: join(outDir, config.css ?? DEFAULTS.css) };
+}
+
+export interface ProjectResult {
+  result: CompileResult;
+  paths: Paths;
+  /** Files read from input: compiled (HTML and templates) and copied. */
+  counts: { html: number; templates: number; other: number };
+  /** Every output path of the build (written now, or unchanged since the last write). */
+  written: string[];
+  /** Output paths actually written this time (all of them without a cache). */
+  changed: string[];
+}
+
+/**
+ * What was last written to each output path, so watch mode only rewrites
+ * files whose content changed: compiled output by content, copied files by
+ * their source's size and modification time.
+ */
+export type WriteCache = Map<string, string>;
+
+/**
+ * Compile every HTML file and template (PHP, Blade, Twig, JSX…) in the input
+ * folder. With `write`, and only if there are no errors, write them rewritten,
+ * copy everything else, and write the stylesheet.
+ */
+export async function runProject(
+  cwd: string,
+  loaded: LoadedConfig,
+  { write, cache }: { write: boolean; cache?: WriteCache },
+): Promise<ProjectResult> {
+  const { config } = loaded;
+  const paths = projectPaths(cwd, config);
+  if (!existsSync(paths.input)) {
+    throw new ProjectError(`input folder not found: ${display(cwd, paths.input)} (set "input" in the config)`);
+  }
+
+  if (write) {
+    if (isInside(paths.outDir, paths.input) || isInside(paths.input, paths.outDir)) {
+      throw new ProjectError(
+        `outDir (${display(cwd, paths.outDir)}) and input (${display(cwd, paths.input)}) must be separate folders`,
+      );
+    }
+    if (isInside(cwd, paths.outDir)) {
+      throw new ProjectError(`outDir (${display(cwd, paths.outDir)}) can't be the project folder or above it`);
+    }
+  }
+
+  const files = await walk(paths.input);
+  const rel = (f: string) => relative(paths.input, f).split(sep).join("/");
+  // HTML in folders starting with "_" is layouts and partials: used by
+  // pages, not built on its own.
+  const partial = (f: string) => formatOf(f) === "html" && isPartial(rel(f));
+  const compiled = files.filter((f) => formatOf(f) !== undefined && !partial(f));
+  const other = files.filter((f) => formatOf(f) === undefined);
+  const html = compiled.filter((f) => formatOf(f) === "html").length;
+  const partials = new Map<string, { source: string; file: string }>();
+  for (const f of files.filter(partial)) partials.set(rel(f), { source: await readFile(f, "utf8"), file: display(cwd, f) });
+
+  const sources: Array<SourceFile & { abs: string }> = await Promise.all(
+    compiled.map(async (f) => ({ path: display(cwd, f), source: await readFile(f, "utf8"), abs: f })),
+  );
+  const all = new Map([...partials, ...sources.map((s) => [rel(s.abs), { source: s.source, file: s.path }] as const)]);
+  for (const s of sources) {
+    if (formatOf(s.abs) !== "html" || !hasIncludes(s.source)) continue;
+    const e = expandIncludes(rel(s.abs), s.path, s.source, { read: (p) => all.get(p) });
+    Object.assign(s, { source: e.text, locate: e.locate, diagnostics: e.diagnostics });
+  }
+
+  const result = compile(config, sources, display(cwd, loaded.path));
+  const written: string[] = [];
+  const changed: string[] = [];
+
+  if (write && result.ok) {
+    const target = (f: string) => join(paths.outDir, relative(paths.input, f));
+    const put = async (to: string, run: () => Promise<void>, signature?: string) => {
+      written.push(to);
+      if (cache && signature !== undefined && cache.get(to) === signature && existsSync(to)) return;
+      await mkdir(dirname(to), { recursive: true });
+      await run();
+      changed.push(to);
+      if (cache && signature !== undefined) cache.set(to, signature);
+    };
+    const version = createHash("sha1").update(result.css).digest("hex").slice(0, 10);
+    const cssName = basename(paths.css);
+    for (const [i, file] of result.files.entries()) {
+      const to = target(sources[i]!.abs);
+      const out = versionStylesheetLinks(file.html, cssName, version);
+      await put(to, () => writeFile(to, out), out);
+    }
+    for (const f of other) {
+      const to = target(f);
+      const st = cache ? await stat(f) : undefined;
+      await put(to, () => copyFile(f, to), st && `${st.size}:${st.mtimeMs}`);
+    }
+    await put(paths.css, () => writeFile(paths.css, result.css), result.css);
+  }
+
+  return { result, paths, counts: { html, templates: compiled.length - html, other: other.length }, written, changed };
+}
+
+/**
+ * Add `?v=<content hash>` to links pointing at the generated stylesheet, so
+ * browsers fetch the new file after every change instead of a cached one.
+ * Matches href="kerf.css", "/kerf.css", "../kerf.css", "./css/../kerf.css"…
+ * Links that already carry a query or hash are left as written.
+ */
+export function versionStylesheetLinks(html: string, cssName: string, version: string): string {
+  const name = cssName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`(\\bhref\\s*=\\s*)(["'])((?:[^"'?#]*/)?${name})\\2`, "gi");
+  return html.replace(re, (_, attr: string, q: string, url: string) => `${attr}${q}${url}?v=${version}${q}`);
+}
+
+export function countBySeverity(diagnostics: Diagnostic[]) {
+  return {
+    errors: diagnostics.filter((d) => d.severity === "error").length,
+    warnings: diagnostics.filter((d) => d.severity === "warning").length,
+  };
+}

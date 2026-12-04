@@ -1,0 +1,479 @@
+import { resolveColor, stateRef, type Mode } from "../theme/index.js";
+import type { ComponentProps } from "../config/index.js";
+import { has } from "../util.js";
+import { atomClass } from "./items.js";
+import {
+  FLUID_MAX_VIEWPORT,
+  FLUID_MIN_VIEWPORT,
+  KEYWORD_PROPS,
+  PROPS,
+  WEIGHTS,
+  propsToAtoms,
+  shadeVar,
+  validateAtom,
+  isProblem,
+  type Atom,
+  type System,
+  type TextStep,
+} from "./system.js";
+
+/** Everything markup asked for: the CSS covers exactly this. */
+export interface Usage {
+  /** Component name -> variants used. */
+  components: Map<string, Set<string>>;
+  /** Atom class name -> atom. */
+  atoms: Map<string, Atom>;
+  /** Breakpoint name -> (atom class name -> atom), for md:pad 32 and the like. */
+  responsive: Map<string, Map<string, Atom>>;
+  /** Markup has form fields, so the stylesheet includes their base styles. */
+  fields: boolean;
+  /** Markup has code (pre, code, kbd, samp). */
+  code: boolean;
+  /** Markup has tables. */
+  tables: boolean;
+}
+
+export function emptyUsage(): Usage {
+  return { components: new Map(), atoms: new Map(), responsive: new Map(), fields: false, code: false, tables: false };
+}
+
+/** Record a utility, at a breakpoint or not. */
+export function useAtom(usage: Usage, atom: Atom, bp?: string): void {
+  if (!bp) {
+    usage.atoms.set(atomClass(atom), atom);
+    return;
+  }
+  const map = usage.responsive.get(bp) ?? new Map<string, Atom>();
+  map.set(atomClass(atom, bp), atom);
+  usage.responsive.set(bp, map);
+}
+
+/** Union of several files' usage (the dev server keeps one per page). */
+export function mergeUsage(usages: Iterable<Usage>): Usage {
+  const out = emptyUsage();
+  for (const u of usages) {
+    for (const [k, a] of u.atoms) out.atoms.set(k, a);
+    out.fields ||= u.fields;
+    out.code ||= u.code;
+    out.tables ||= u.tables;
+    for (const [bp, atoms] of u.responsive) {
+      const map = out.responsive.get(bp) ?? new Map<string, Atom>();
+      for (const [k, a] of atoms) map.set(k, a);
+      out.responsive.set(bp, map);
+    }
+    for (const [name, variants] of u.components) {
+      const set = out.components.get(name) ?? new Set<string>();
+      variants.forEach((v) => set.add(v));
+      out.components.set(name, set);
+    }
+  }
+  return out;
+}
+
+/** px -> rem, so sizes follow the reader's font-size setting. */
+export function rem(px: number): string {
+  if (px === 0) return "0";
+  return `${Number((px / 16).toFixed(4))}rem`;
+}
+
+const role = (r: string) => `var(--k-${r})`;
+
+/**
+ * A text step's font-size: fixed, or fluid between minPx (at the narrow
+ * viewport) and px (at the wide one). The middle term mixes rem and vw so
+ * the text still grows when the reader zooms (WCAG 1.4.4).
+ */
+export function fontSize(s: TextStep): string {
+  if (s.minPx >= s.px) return rem(s.px);
+  const slope = (s.px - s.minPx) / (FLUID_MAX_VIEWPORT - FLUID_MIN_VIEWPORT);
+  const intercept = s.minPx - slope * FLUID_MIN_VIEWPORT;
+  const vw = Number((slope * 100).toFixed(4));
+  return `clamp(${rem(s.minPx)}, ${rem(intercept)} + ${vw}vw, ${rem(s.px)})`;
+}
+
+export function atomDeclarations(a: Atom, sys: System): string[] {
+  switch (a.prop) {
+    case "pad":
+      return [`padding: ${rem(a.value)}`];
+    case "pad-x":
+      return [`padding-inline: ${rem(a.value)}`];
+    case "pad-y":
+      return [`padding-block: ${rem(a.value)}`];
+    case "pad-t":
+      return [`padding-block-start: ${rem(a.value)}`];
+    case "pad-b":
+      return [`padding-block-end: ${rem(a.value)}`];
+    case "gap":
+      return [`gap: ${rem(a.value)}`];
+    // stack, row and grid set every property the others do, so
+    // "stack 16 md:row 24 lg:grid 3" switches cleanly at each breakpoint.
+    // Their default alignment yields to an explicit "align" via --k-align,
+    // which a breakpoint's later rule would otherwise override.
+    case "stack":
+      return [
+        "display: flex",
+        "flex-direction: column",
+        "flex-wrap: nowrap",
+        "align-items: var(--k-align, stretch)",
+        `gap: ${rem(a.value)}`,
+      ];
+    case "row":
+      return [
+        "display: flex",
+        "flex-direction: row",
+        "flex-wrap: wrap",
+        "align-items: var(--k-align, center)",
+        `gap: ${rem(a.value)}`,
+      ];
+    case "grid":
+      return [
+        "display: grid",
+        `grid-template-columns: repeat(${a.value}, minmax(0, 1fr))`,
+        "align-items: var(--k-align, stretch)",
+      ];
+    case "span":
+      return [`grid-column: span ${a.value} / span ${a.value}`];
+    case "align":
+      return [`--k-align: ${a.value}`, `align-items: ${a.value}`];
+    case "justify":
+      return [`justify-content: ${a.value === "between" ? "space-between" : a.value}`];
+    case "max":
+      return [`max-width: ${rem(a.value)}`, "width: 100%", "margin-inline: auto"];
+    case "measure":
+      return ["max-width: 65ch"];
+    case "scroll":
+      return ["overflow-x: auto", "max-width: 100%"];
+    case "hide":
+      return ["display: none"];
+    case "show":
+      // Back to the element's own display (block for div, inline for span…).
+      return ["display: revert"];
+    case "text": {
+      const s = sys.text.get(a.value)!;
+      const decls = [`font-size: ${fontSize(s)}`, `line-height: ${s.lineHeight}`];
+      if (s.tracking) decls.push(`letter-spacing: ${s.tracking}em`);
+      return decls;
+    }
+    case "screen":
+      // dvh tracks mobile browser bars; vh is the fallback for older browsers.
+      return ["min-height: 100vh", "min-height: 100dvh"];
+    case "center":
+      return ["display: grid", "place-items: center"];
+    case "weight":
+      return [`font-weight: ${WEIGHTS[a.value]}`];
+    case "fg":
+      return [`color: ${role(a.value)}`];
+    case "bg":
+      return [`background-color: ${role(a.value)}`];
+    case "border":
+      return [`border: 1px solid ${role(a.value)}`];
+    case "border-t":
+      return [`border-top: 1px solid ${role(a.value)}`];
+    case "border-b":
+      return [`border-bottom: 1px solid ${role(a.value)}`];
+    case "sticky":
+      // align-self: in a grid or flex row the item would otherwise stretch
+      // to the row's height and have nowhere to stick.
+      return ["position: sticky", "top: 0", "align-self: start"];
+    case "mono":
+      return ["font-family: var(--k-font-mono)"];
+  }
+}
+
+function propsDeclarations(props: ComponentProps, sys: System): string[] {
+  const decls: string[] = [];
+  for (const [prop, value] of propsToAtoms(props)) {
+    const a = validateAtom(prop, value, sys);
+    if (!isProblem(a)) decls.push(...atomDeclarations(a, sys));
+  }
+  if (props.radius) decls.push("border-radius: var(--k-radius)");
+  return decls;
+}
+
+const rule = (selector: string, decls: string[]) =>
+  decls.length ? `${selector} {\n${decls.map((d) => `  ${d};`).join("\n")}\n}` : "";
+
+/** A monospace stack that avoids the browser's shrunken default monospace size. */
+const MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace';
+const SYSTEM = "system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif";
+
+/**
+ * brand.font (and brand.mono) is either one family ("Inter", "IBM Plex
+ * Mono"), which gets a system stack as fallback, or a full stack with
+ * commas, used as written.
+ */
+export function fontStack(font?: string, system = SYSTEM): string {
+  if (!font?.trim()) return system;
+  if (font.includes(",")) return font.trim();
+  const name = font.trim().replace(/^["']|["']$/g, "");
+  const quoted = /^[\w-]+$/.test(name) ? name : `"${name.replace(/"/g, "")}"`;
+  return `${quoted}, ${system}`;
+}
+
+/**
+ * Background shades used by interactive components: role -> shade counts
+ * (hover = n, active = n + 1).
+ */
+function usedShades(usage: Usage, sys: System): Map<string, Set<number>> {
+  const shades = new Map<string, Set<number>>();
+  for (const [name, variants] of usage.components) {
+    const def = sys.components[name]!;
+    if (!def.interactive) continue;
+    const n = def.hover ?? 1;
+    for (const props of [def.base ?? {}, ...[...variants].map((v) => def.variants?.[v] ?? {})]) {
+      if (!props.bg) continue;
+      const set = shades.get(props.bg) ?? new Set();
+      set.add(n).add(n + 1);
+      shades.set(props.bg, set);
+    }
+  }
+  return shades;
+}
+
+function rootVariables(mode: Mode, sys: System, shades: Map<string, Set<number>>): string[] {
+  const vars = Object.entries(sys.theme.roles).map(([name, c]) => `--k-${name}: ${c[mode].css}`);
+  for (const [r, counts] of shades) {
+    for (const n of [...counts].sort((a, b) => a - b)) {
+      const ref = stateRef(sys.theme.roles[r]![mode].ref, mode, n);
+      if (ref) vars.push(`${shadeVar(r, n)}: ${resolveColor(ref, sys.theme.palettes).css}`);
+    }
+  }
+  return vars;
+}
+
+function componentRules(name: string, variant: string | undefined, sys: System): string[] {
+  const def = sys.components[name]!;
+  const props = (variant ? def.variants?.[variant] : def.base) ?? {};
+  const selector = variant ? `.k-${name}--${variant}` : `.k-${name}`;
+  // Interactive components work on <a> and <button> alike: a box whose padding
+  // counts toward its height (the tap target), no underline, the page font.
+  const reset =
+    def.interactive && !variant
+      ? [
+          "display: inline-flex",
+          "align-items: center",
+          "justify-content: center",
+          "text-decoration: none",
+          "font-family: inherit",
+          "cursor: pointer",
+        ]
+      : [];
+  const out = [rule(selector, [...reset, ...propsDeclarations(props, sys)])];
+  if (def.interactive) {
+    const n = def.hover ?? 1;
+    if (props.bg && sys.theme.roles[props.bg]!.light.ref.includes(".")) {
+      out.push(rule(`${selector}:hover`, [`background-color: var(${shadeVar(props.bg, n)})`]));
+      out.push(rule(`${selector}:active`, [`background-color: var(${shadeVar(props.bg, n + 1)})`]));
+    }
+    if (!variant) {
+      const ring = has(sys.theme.roles, "accent") ? "accent" : "text";
+      out.push(
+        rule(`${selector}:focus-visible`, [`outline: 2px solid ${role(ring)}`, "outline-offset: 2px"]),
+      );
+    }
+  }
+  return out.filter(Boolean);
+}
+
+/** Inputs that are text boxes (not checkboxes, buttons, pickers…). */
+const TEXT_FIELD =
+  "input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file], " +
+  "[type=submit], [type=button], [type=reset], [type=image], [type=hidden]), select, textarea";
+
+/**
+ * Base styles for form fields, from the theme: themed in dark mode, at least
+ * the tap target tall, edges in border-field (3:1, checked in config),
+ * placeholders in text-muted (4.5:1), a focus ring like buttons, and an
+ * invalid state that changes thickness as well as colour. All in :where(),
+ * so any class wins.
+ */
+function fieldRules(sys: System): string[] {
+  const role = (r: string, fallback: string) => (has(sys.theme.roles, r) ? `var(--k-${r})` : fallback);
+  const ring = has(sys.theme.roles, "accent") ? "var(--k-accent)" : "var(--k-text)";
+  return [
+    rule(":where(input, select, textarea, button)", ["font: inherit", "color: inherit"]),
+    rule(`:where(${TEXT_FIELD})`, [
+      `min-height: ${rem(sys.tapTarget)}`,
+      `padding: ${rem(8)} ${rem(12)}`,
+      `border: 1px solid ${role("border-field", "currentColor")}`,
+      "border-radius: var(--k-radius)",
+      "background-color: var(--k-surface)",
+      "color: var(--k-text)",
+    ]),
+    rule(":where(textarea)", ["resize: vertical"]),
+    rule(":where(input, textarea)::placeholder", [`color: ${role("text-muted", "inherit")}`, "opacity: 1"]),
+    rule(":where(input, select, textarea):focus-visible", [`outline: 2px solid ${ring}`, "outline-offset: 2px"]),
+    rule(":where(input, select, textarea):disabled", [
+      `background-color: ${role("surface-raised", "transparent")}`,
+      "cursor: not-allowed",
+    ]),
+    rule(':where(input, select, textarea)[aria-invalid="true"]', [
+      `border-color: ${role("text-danger", "currentColor")}`,
+      // Twice as thick, without moving the layout: not colour alone (WCAG 1.4.1).
+      `box-shadow: inset 0 0 0 1px ${role("text-danger", "currentColor")}`,
+    ]),
+    rule(":where(input[type=checkbox], input[type=radio])", [
+      `accent-color: ${ring}`,
+      `width: ${rem(20)}`,
+      `height: ${rem(20)}`,
+      "margin: 0",
+    ]),
+  ];
+}
+
+/**
+ * Code blocks: a raised panel that scrolls sideways inside itself, so a long
+ * line never widens the page on a phone. Text on surface-raised is checked
+ * in config. Inline code gets a light tint of the same.
+ */
+function codeRules(sys: System): string[] {
+  const raised = has(sys.theme.roles, "surface-raised") ? "var(--k-surface-raised)" : "transparent";
+  const edge = has(sys.theme.roles, "border") ? "1px solid var(--k-border)" : "0";
+  return [
+    rule(":where(code, kbd, samp, pre)", ["font-family: var(--k-font-mono)", "font-size: 1em"]),
+    rule(":where(pre)", [
+      "overflow-x: auto",
+      "max-width: 100%",
+      `padding: ${rem(16)}`,
+      `background-color: ${raised}`,
+      `border: ${edge}`,
+      "border-radius: var(--k-radius)",
+      "tab-size: 2",
+    ]),
+    rule(":where(:not(pre) > code)", [
+      `background-color: ${raised}`,
+      "padding: 0.1em 0.3em",
+      "border-radius: var(--k-radius)",
+    ]),
+  ];
+}
+
+/** Tables: collapsed borders, start-aligned cells, a rule under each row. */
+function tableRules(): string[] {
+  return [
+    rule(":where(table)", ["border-collapse: collapse", "width: 100%"]),
+    rule(":where(th, td)", [
+      `padding: ${rem(8)} ${rem(12)}`,
+      "text-align: start",
+      "vertical-align: top",
+      "border-bottom: 1px solid var(--k-border)",
+    ]),
+    rule(":where(th)", ["font-weight: 600"]),
+  ];
+}
+
+/** The stylesheet for exactly what `usage` contains. */
+const LAYOUTS = new Set(["stack", "row", "grid"]);
+
+/** No bullets or indent on a list with a layout. Zero specificity, so pad still applies. */
+function listLayoutRule(usage: Usage): string {
+  const classes = [...usage.atoms, ...[...usage.responsive.values()].flatMap((m) => [...m])]
+    .filter(([, a]) => LAYOUTS.has(a.prop))
+    .map(([name]) => `.${name}`);
+  if (!classes.length) return "";
+  return rule(`:where(ul, ol):where(${classes.join(", ")})`, ["list-style: none", "padding-inline-start: 0"]);
+}
+
+export function buildCss(usage: Usage, sys: System): string {
+  const shades = usedShades(usage, sys);
+  const dark = rootVariables("dark", sys, shades);
+  const blocks: string[] = [
+    rule(":root", [
+      "color-scheme: light dark",
+      ...rootVariables("light", sys, shades),
+      `--k-radius: ${rem(sys.radius)}`,
+      `--k-font-mono: ${fontStack(sys.mono, MONO)}`,
+    ]),
+    `@media (prefers-color-scheme: dark) {\n${rule(':root:not([data-theme="light"])', dark).replace(/^/gm, "  ")}\n}`,
+    rule(':root[data-theme="light"]', ["color-scheme: light"]),
+    rule(':root[data-theme="dark"]', ["color-scheme: dark", ...dark]),
+    rule(":where(*, ::before, ::after)", ["box-sizing: border-box"]),
+    rule(":where(body)", [
+      // The UA's 8px body margin would make a `screen` page scroll by 16px.
+      "margin: 0",
+      "background-color: var(--k-surface)",
+      "color: var(--k-text)",
+      `font-family: ${fontStack(sys.font)}`,
+      `font-size: ${rem(sys.baseStep.px)}`,
+      `line-height: ${sys.baseStep.lineHeight}`,
+    ]),
+    // Plain links follow the theme too; browser blue isn't in the palette and
+    // isn't checked. :where keeps specificity at zero, so any class wins.
+    has(sys.theme.roles, "text-link") ? rule(":where(a[href])", ["color: var(--k-text-link)"]) : "",
+    // A lighter underline, clear of descenders; thicker on hover.
+    rule(":where(a[href])", ["text-decoration-thickness: 1px", "text-underline-offset: 0.2em"]),
+    rule(":where(a[href]:hover)", ["text-decoration-thickness: 2px"]),
+    // Links in a <nav> are known to be links by where they are (WCAG 1.4.1
+    // covers links in text): no underline until hovered. The current page
+    // stands out in the text colour, bold.
+    rule(":where(nav a[href])", ["text-decoration: none"]),
+    rule(":where(nav a[href]:hover)", ["text-decoration: underline"]),
+    rule(':where(nav a[aria-current="page"])', ["color: var(--k-text)", "font-weight: 600"]),
+    // Lists in a <nav> are menus: no bullets or indent.
+    rule(":where(nav ul, nav ol)", ["list-style: none", "padding: 0", "margin: 0"]),
+    // So are lists laid out with stack, row or grid: the layout replaces the bullets.
+    listLayoutRule(usage),
+    // Media never wider than its container: a big image would make a phone page scroll sideways.
+    rule(":where(img, video)", ["max-width: 100%", "height: auto"]),
+    rule(":where(svg, canvas, iframe)", ["max-width: 100%"]),
+    ...(usage.fields ? fieldRules(sys) : []),
+    ...(usage.code ? codeRules(sys) : []),
+    ...(usage.tables ? tableRules() : []),
+  ].filter(Boolean);
+
+  // --k-align must not inherit: a row inside an "align start" stack keeps
+  // its own default. Only emitted when align is used.
+  const usesAlign = [usage.atoms, ...usage.responsive.values()].some((m) => [...m.values()].some((a) => a.prop === "align"));
+  if (usesAlign) blocks.unshift(`@property --k-align {\n  syntax: "*";\n  inherits: false;\n}`);
+
+  // Components in config order; each base before its variants.
+  for (const name of Object.keys(sys.components)) {
+    const variants = usage.components.get(name);
+    if (!variants) continue;
+    blocks.push(...componentRules(name, undefined, sys));
+    for (const v of Object.keys(sys.components[name]!.variants ?? {})) {
+      if (variants.has(v)) blocks.push(...componentRules(name, v, sys));
+    }
+  }
+
+  // Utilities last so they override components; ordered by prop, then value.
+  const order = (a: Atom) => {
+    const p = PROPS.indexOf(a.prop);
+    const v =
+      typeof a.value === "number"
+        ? a.value
+        : a.value === true
+          ? 0
+          : a.prop === "align" || a.prop === "justify"
+            ? (KEYWORD_PROPS[a.prop] as readonly string[]).indexOf(a.value)
+          : a.prop === "text"
+          ? [...sys.text.keys()].indexOf(a.value)
+          : a.prop === "weight"
+            ? WEIGHTS[a.value]
+            : Object.keys(sys.theme.roles).indexOf(a.value);
+    return p * 100000 + v;
+  };
+  const utilityRules = (atoms: Iterable<Atom>, bp?: string) => {
+    const out: string[] = [];
+    for (const a of [...atoms].sort((x, y) => order(x) - order(y))) {
+      out.push(rule(`.${atomClass(a, bp)}`, atomDeclarations(a, sys)));
+      // A stack or row owns the space between its children: default margins
+      // (h1, p…) would otherwise add to the gap.
+      if (a.prop === "stack" || a.prop === "row") {
+        out.push(rule(`.${atomClass(a, bp)} > *`, ["margin-block: 0"]));
+      }
+    }
+    return out;
+  };
+  blocks.push(...utilityRules(usage.atoms.values()));
+
+  // Breakpoints last, smallest first: mobile-first, so wider screens win.
+  for (const { name, px } of sys.breakpoints) {
+    const atoms = usage.responsive.get(name);
+    if (!atoms?.size) continue;
+    const inner = utilityRules(atoms.values(), name).join("\n\n").replace(/^(?=.)/gm, "  ");
+    blocks.push(`@media (min-width: ${Number((px / 16).toFixed(4))}em) {\n${inner}\n}`);
+  }
+
+  return blocks.join("\n\n") + "\n";
+}

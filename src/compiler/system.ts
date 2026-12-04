@@ -1,0 +1,464 @@
+import { contrastRatio } from "../color/index.js";
+import { DEFAULT_SPACE, checkConfig, checkPair, checkTapTarget, requiredRatio } from "../check/index.js";
+import type { ComponentDef, ComponentProps, KerfConfig } from "../config/index.js";
+import { formatRatio, type Diagnostic } from "../diagnostics.js";
+import { MODES, resolveColor, stateRef, type Theme } from "../theme/index.js";
+import { closest, has } from "../util.js";
+
+export { DEFAULT_SPACE };
+export const DEFAULT_TEXT_STEPS = ["xs", "sm", "base", "lg", "xl", "2xl", "3xl"];
+export const DEFAULT_RADIUS = 4;
+
+export const SPACE_PROPS = ["pad", "pad-x", "pad-y", "pad-t", "pad-b", "gap", "stack", "row"] as const;
+export type SpaceProp = (typeof SPACE_PROPS)[number];
+
+export const WEIGHTS = { normal: 400, medium: 500, semibold: 600, bold: 700 } as const;
+export type Weight = keyof typeof WEIGHTS;
+
+/**
+ * Layout words that take no value: `screen` (at least the viewport's
+ * height), `center` (centres its content both ways), `measure` (a readable
+ * line length), `scroll` (scrolls sideways inside itself, for wide tables
+ * and code), `hide` and `show` (usually with a breakpoint: "hide md:show").
+ */
+export const FLAGS = ["screen", "center", "measure", "scroll", "sticky", "mono", "show", "hide"] as const;
+export type Flag = (typeof FLAGS)[number];
+export const isFlag = (p: string): p is Flag => (FLAGS as readonly string[]).includes(p);
+
+/** Grid columns (`grid 3`) and spans (`span 2`) go from 1 to this. */
+export const MAX_COLUMNS = 12;
+export const GRID_PROPS = ["grid", "span"] as const;
+export type GridProp = (typeof GRID_PROPS)[number];
+
+/** Props that take a number: spacing, widths (`max 1024`) and grid columns. */
+export const NUMBER_PROPS = [...SPACE_PROPS, "max", ...GRID_PROPS] as const;
+export type NumberProp = (typeof NUMBER_PROPS)[number];
+
+/** Cross-axis alignment of a stack, row or grid's children (align-items). */
+export const ALIGN = ["start", "center", "end", "stretch", "baseline"] as const;
+/** Main-axis distribution (justify-content). */
+export const JUSTIFY = ["start", "center", "end", "between"] as const;
+export type Align = (typeof ALIGN)[number];
+export type Justify = (typeof JUSTIFY)[number];
+/** Props that take a word: "align start", "justify between". */
+export const KEYWORD_PROPS = { align: ALIGN, justify: JUSTIFY } as const;
+export type KeywordProp = keyof typeof KEYWORD_PROPS;
+export const isKeywordProp = (p: string): p is KeywordProp => has(KEYWORD_PROPS, p);
+
+/** Words people bring from CSS, mapped to Kerf's. */
+const KEYWORD_HINTS: Record<string, string> = {
+  top: "start",
+  left: "start",
+  "flex-start": "start",
+  bottom: "end",
+  right: "end",
+  "flex-end": "end",
+  middle: "center",
+  "space-between": "between",
+};
+
+/** The allowed word someone probably meant, or undefined. */
+export function keywordGuess(prop: KeywordProp, word: string): string | undefined {
+  const allowed: readonly string[] = KEYWORD_PROPS[prop];
+  const hint = has(KEYWORD_HINTS, word) ? KEYWORD_HINTS[word] : undefined;
+  return hint && allowed.includes(hint) ? hint : closest(word, allowed);
+}
+
+export const DEFAULT_WIDTHS = [320, 480, 640, 768, 1024, 1280];
+
+/** Props that take a colour role: text, background, and borders (all sides, top, bottom). */
+export const COLOUR_PROPS = ["fg", "bg", "border", "border-t", "border-b"] as const;
+export type ColourProp = (typeof COLOUR_PROPS)[number];
+
+/** One utility: a property and a validated value. Order of PROPS is CSS output order. */
+export type Atom =
+  | { prop: Flag; value: true }
+  | { prop: SpaceProp | GridProp | "max"; value: number }
+  | { prop: "align"; value: Align }
+  | { prop: "justify"; value: Justify }
+  | { prop: "text"; value: string }
+  | { prop: "weight"; value: Weight }
+  | { prop: ColourProp; value: string };
+export type Prop = Atom["prop"];
+/**
+ * CSS output order: later wins within a breakpoint. Layout (display) first,
+ * then what refines it (align after row, so "row align start" works), and
+ * show/hide last so they win over any display.
+ */
+export const PROPS: readonly Prop[] = [
+  "screen",
+  "center",
+  "measure",
+  "scroll",
+  "sticky",
+  "max",
+  ...SPACE_PROPS,
+  ...GRID_PROPS,
+  "align",
+  "justify",
+  "text",
+  "weight",
+  "mono",
+  "fg",
+  "bg",
+  "border",
+  "border-t",
+  "border-b",
+  "show",
+  "hide",
+];
+
+export const DEFAULT_COMPONENTS: Record<string, ComponentDef> = {
+  button: {
+    interactive: true,
+    base: {
+      "pad-y": 12,
+      "pad-x": 16,
+      text: "base",
+      weight: "semibold",
+      radius: true,
+      bg: "surface-raised",
+      fg: "text",
+      border: "border",
+    },
+    variants: { primary: { bg: "accent", fg: "on-accent", border: "accent" } },
+  },
+  card: { base: { pad: 24, bg: "surface-raised", border: "border", radius: true } },
+};
+
+export interface TextStep {
+  name: string;
+  /** Size on wide screens (and everywhere, unless the scale is fluid). */
+  px: number;
+  /** Size on narrow screens; equals px unless text.mobileRatio is set. Checks use this. */
+  minPx: number;
+  lineHeight: number;
+  /** Letter spacing in em; 0 for body sizes, negative for display sizes. */
+  tracking: number;
+}
+
+/** Fluid type runs from this viewport width (px)… */
+export const FLUID_MIN_VIEWPORT = 360;
+/** …to this one. Outside it, sizes stay at their minimum / maximum. */
+export const FLUID_MAX_VIEWPORT = 1280;
+
+export interface System {
+  theme: Theme;
+  space: number[];
+  text: Map<string, TextStep>;
+  baseStep: TextStep;
+  components: Record<string, ComponentDef>;
+  level: "AA" | "AAA";
+  tapTarget: number;
+  radius: number;
+  font?: string;
+  /** Monospace font for code and the `mono` utility. */
+  mono?: string;
+  /** Mobile-first min-width breakpoints, smallest first. */
+  breakpoints: Breakpoint[];
+  /** Allowed max widths in px, for `max N`. */
+  widths: number[];
+}
+
+export interface Breakpoint {
+  name: string;
+  /** min-width in px (emitted as em, so it follows the reader's font size). */
+  px: number;
+}
+
+export const DEFAULT_BREAKPOINTS: Record<string, number> = { sm: 640, md: 768, lg: 1024, xl: 1280 };
+
+/** Line height by size: roomy for body text, tighter as headings grow. */
+export function lineHeightFor(px: number): number {
+  if (px <= 20) return 1.5;
+  if (px <= 32) return 1.25;
+  if (px <= 48) return 1.1;
+  return 1;
+}
+
+/** Letter spacing by size: none for reading text, slightly tighter for display text. */
+export function trackingFor(px: number): number {
+  if (px <= 24) return 0;
+  if (px <= 32) return -0.01;
+  if (px <= 48) return -0.02;
+  return -0.03;
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+export function textScale(config: KerfConfig["text"] = {}): Map<string, TextStep> {
+  const { base = 16, ratio = 1.25, steps = DEFAULT_TEXT_STEPS, mobileRatio } = config;
+  const iBase = steps.includes("base") ? steps.indexOf("base") : 0;
+  return new Map(
+    steps.map((name, i) => {
+      const n = i - iBase;
+      const px = round2(base * ratio ** n);
+      // Only steps above base shrink on small screens; body and small text stay put.
+      const minPx = mobileRatio !== undefined && n > 0 ? Math.min(px, round2(base * mobileRatio ** n)) : px;
+      return [name, { name, px, minPx, lineHeight: lineHeightFor(px), tracking: trackingFor(px) }];
+    }),
+  );
+}
+
+/** "nearest: 12 or 16" — the scale values either side of `n`. */
+export function nearestInScale(n: number, scale: number[]): string {
+  const sorted = [...scale].sort((a, b) => a - b);
+  const below = sorted.filter((v) => v < n).at(-1);
+  const above = sorted.find((v) => v > n);
+  const both = [below, above].filter((v) => v !== undefined);
+  return `nearest: ${both.join(" or ")}`;
+}
+
+export interface Problem {
+  message: string;
+  suggestion?: string;
+}
+
+/**
+ * Check a property/value pair against the system. Returns the typed atom,
+ * or what is wrong with it.
+ */
+export function validateAtom(prop: Prop, value: unknown, sys: System): Atom | Problem {
+  if (isFlag(prop)) {
+    if (value === true || value === "" || value === undefined) return { prop, value: true };
+    return { message: `${prop} takes no value (got ${JSON.stringify(value)})` };
+  }
+  if (prop === "max") {
+    const n = typeof value === "number" ? value : Number(value);
+    if (value === undefined || value === "" || !Number.isFinite(n)) {
+      return { message: `max needs a value from the width scale (${sys.widths.join(", ")})` };
+    }
+    if (!sys.widths.includes(n)) {
+      return { message: `max ${n} — not in width scale`, suggestion: nearestInScale(n, sys.widths) };
+    }
+    return { prop, value: n };
+  }
+  if ((GRID_PROPS as readonly string[]).includes(prop)) {
+    const n = typeof value === "number" ? value : Number(value);
+    if (value === undefined || value === "" || !Number.isInteger(n) || n < 1 || n > MAX_COLUMNS) {
+      const what = prop === "grid" ? "columns" : "columns to span";
+      return { message: `${prop} needs a number of ${what}, 1 to ${MAX_COLUMNS}${value === undefined ? "" : ` (got ${value})`}` };
+    }
+    return { prop: prop as GridProp, value: n };
+  }
+  if (isKeywordProp(prop)) {
+    const allowed: readonly string[] = KEYWORD_PROPS[prop];
+    const v = String(value ?? "");
+    if (allowed.includes(v)) return { prop, value: v } as Atom;
+    return {
+      message: value === undefined ? `${prop} needs one of ${allowed.join(", ")}` : `${prop} "${v}" — not one of ${allowed.join(", ")}`,
+      suggestion: value === undefined ? undefined : keywordGuess(prop, v),
+    };
+  }
+  if ((SPACE_PROPS as readonly string[]).includes(prop)) {
+    const n = typeof value === "number" ? value : Number(value);
+    if (value === undefined || value === "" || !Number.isFinite(n)) {
+      return { message: `${prop} needs a value from the space scale (${sys.space.join(", ")})` };
+    }
+    if (!sys.space.includes(n)) {
+      return { message: `${prop} ${n} — not in space scale`, suggestion: nearestInScale(n, sys.space) };
+    }
+    return { prop: prop as SpaceProp, value: n };
+  }
+  const v = String(value);
+  if (prop === "text") {
+    if (sys.text.has(v)) return { prop, value: v };
+    const near = closest(v, sys.text.keys());
+    return { message: `text "${v}" — not a text step (${[...sys.text.keys()].join(", ")})`, suggestion: near };
+  }
+  if (prop === "weight") {
+    if (has(WEIGHTS, v)) return { prop, value: v as Weight };
+    return { message: `weight "${v}" — not a weight`, suggestion: closest(v, Object.keys(WEIGHTS)) };
+  }
+  // fg / bg / border: a colour role
+  if (has(sys.theme.roles, v)) return { prop: prop as ColourProp, value: v };
+  const near = closest(v, Object.keys(sys.theme.roles));
+  return { message: `${prop} "${v}" — not a colour role`, suggestion: near };
+}
+
+export const isProblem = (x: Atom | Problem): x is Problem => "message" in x;
+
+/** Merged props of a component with some of its variants applied, in order. */
+export function componentProps(def: ComponentDef, variants: string[] = []): ComponentProps {
+  return Object.assign({}, def.base, ...variants.map((v) => def.variants?.[v] ?? {}));
+}
+
+/** WCAG large text: ≥24px, or ≥18.66px and bold. */
+export function isLargeText(px: number, weight: number): boolean {
+  return px >= 24 || (px >= 18.66 && weight >= 700);
+}
+
+export function shadeVar(role: string, shades: number): string {
+  return `--k-${role}-shade-${shades}`;
+}
+
+/** Atoms a component's props stand for, minus `radius` (not an atom). */
+export function propsToAtoms(props: ComponentProps): Array<[Prop, unknown]> {
+  const value = (p: Prop) => props[p as keyof ComponentProps];
+  // A flag set to false in a recipe simply isn't applied.
+  return PROPS.filter((p) => value(p) !== undefined && !(isFlag(p) && value(p) === false)).map((p) => [
+    p,
+    props[p as keyof ComponentProps],
+  ]);
+}
+
+/**
+ * Resolve config into a system and check everything that can be checked
+ * without markup: colour references and implied contrast pairs, the text
+ * scale, component recipes (values, contrast, hover states, tap targets).
+ */
+export function buildSystem(
+  config: KerfConfig,
+  file = "kerf.config.js",
+): { system?: System; diagnostics: Diagnostic[] } {
+  const { theme, diagnostics } = checkConfig(config, file);
+  if (!theme) return { diagnostics };
+
+  const err = (message: string, suggestion?: string): Diagnostic => ({
+    rule: "config",
+    severity: "error",
+    file,
+    message,
+    suggestion,
+  });
+
+  const text = textScale(config.text);
+  if (!text.has("base")) diagnostics.push(err(`text.steps must include "base"`));
+  const space = config.space ?? DEFAULT_SPACE;
+  const system: System = {
+    theme,
+    space,
+    text,
+    baseStep: text.get("base") ?? text.values().next().value!,
+    components: { ...DEFAULT_COMPONENTS, ...config.components },
+    level: config.rules?.contrast ?? "AA",
+    tapTarget: config.rules?.tapTarget ?? 44,
+    radius: config.brand.radius ?? DEFAULT_RADIUS,
+    font: config.brand.font,
+    mono: config.brand.mono,
+    breakpoints: Object.entries(config.breakpoints ?? DEFAULT_BREAKPOINTS)
+      .map(([name, px]) => ({ name, px }))
+      .sort((a, b) => a.px - b.px),
+    widths: config.widths ?? DEFAULT_WIDTHS,
+  };
+
+  for (const w of system.widths) {
+    if (!(Number.isFinite(w) && w > 0)) {
+      diagnostics.push(err(`widths — every width must be a number of px greater than 0, got ${JSON.stringify(w)}`));
+    }
+  }
+
+  // Breakpoint names end at the first dash in a class (k-md-pad-16), so no
+  // dashes, and they can't be a utility word.
+  for (const { name, px } of system.breakpoints) {
+    if (!/^[a-z][a-z0-9]*$/.test(name) || (PROPS as readonly string[]).includes(name)) {
+      diagnostics.push(err(`breakpoints.${name} — use lowercase letters and digits, not a utility name (e.g. sm, md, tablet)`));
+    }
+    if (!(Number.isFinite(px) && px > 0)) {
+      diagnostics.push(err(`breakpoints.${name} — must be a width in px greater than 0, got ${JSON.stringify(px)}`));
+    }
+  }
+
+  const reserved = new Set<string>([
+    ...PROPS,
+    ...text.keys(),
+    ...Object.keys(WEIGHTS),
+    ...Object.keys(theme.roles),
+  ]);
+
+  for (const [name, def] of Object.entries(system.components)) {
+    const where = `components.${name}`;
+    if (reserved.has(name) || !/^[a-z][a-z0-9-]*$/.test(name)) {
+      diagnostics.push(err(`${where} — "${name}" can't be a component name (it is taken, or not lowercase-kebab)`));
+      continue;
+    }
+    let valid = true;
+    const parts: Array<[string, ComponentProps]> = [
+      ["base", def.base ?? {}],
+      ...Object.entries(def.variants ?? {}),
+    ];
+    for (const [part, props] of parts) {
+      for (const [prop, value] of propsToAtoms(props)) {
+        const r = validateAtom(prop, value, system);
+        if (isProblem(r)) {
+          valid = false;
+          diagnostics.push(err(`${where}.${part === "base" ? "base" : `variants.${part}`}: ${r.message}`, r.suggestion));
+        }
+      }
+    }
+    if (valid) diagnostics.push(...checkComponent(name, def, system, file));
+  }
+  return { system, diagnostics };
+}
+
+/** Contrast (rest, hover, active) and tap target for each variant of a component. */
+function checkComponent(name: string, def: ComponentDef, sys: System, file: string): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  const shades = def.hover ?? 1;
+  for (const variant of [undefined, ...Object.keys(def.variants ?? {})]) {
+    const label = variant ? `${name} ${variant}` : name;
+    // A variant is only re-checked for what it changes, so base problems aren't repeated.
+    const own = (variant ? def.variants?.[variant] : def.base) ?? {};
+    const changesColour = own.fg !== undefined || own.bg !== undefined;
+    const changesSize = ["text", "weight", "pad", "pad-y", "pad-t", "pad-b", "border"].some(
+      (k) => own[k as keyof ComponentProps] !== undefined,
+    );
+    if (variant && !changesColour && !changesSize) continue;
+
+    const p = componentProps(def, variant ? [variant] : []);
+    const step = sys.text.get(p.text ?? "base") ?? sys.baseStep;
+    const weight = WEIGHTS[p.weight ?? "normal"];
+    const large = isLargeText(step.minPx, weight);
+    const fg = p.fg ?? "text";
+    const bg = p.bg ?? "surface";
+
+    if (p.fg !== undefined || p.bg !== undefined) {
+      const d = checkPair(fg, bg, sys.theme, { level: sys.level, large, file });
+      if (d) out.push({ ...d, message: `${label}: ${d.message}` });
+    }
+
+    if (!def.interactive) continue;
+
+    if (!variant || changesSize) {
+      const tap = checkTapTarget(
+        {
+          fontSize: step.minPx,
+          lineHeight: step.lineHeight,
+          // Average of top and bottom: the height is the same.
+          padY: ((p["pad-t"] ?? p["pad-y"] ?? p.pad ?? 0) + (p["pad-b"] ?? p["pad-y"] ?? p.pad ?? 0)) / 2,
+          border: p.border ? 1 : 0,
+        },
+        { min: sys.tapTarget, space: sys.space, name: label, file },
+      );
+      if (tap) out.push(tap);
+    }
+
+    if (p.bg === undefined || (variant && !changesColour)) continue;
+    const required = requiredRatio({ level: sys.level, large });
+    for (const [state, n] of [["hover", shades], ["active", shades + 1]] as const) {
+      for (const mode of MODES) {
+        const ref = stateRef(sys.theme.roles[bg]![mode].ref, mode, n);
+        if (!ref) {
+          out.push({
+            rule: "contrast",
+            severity: "warning",
+            file,
+            message: `${label}: bg ${bg} is ${sys.theme.roles[bg]![mode].ref} in ${mode}, so no ${state} shade can be derived`,
+            suggestion: "use a palette role for bg",
+          });
+          break;
+        }
+        const ratio = contrastRatio(sys.theme.roles[fg]![mode].oklch, resolveColor(ref, sys.theme.palettes).oklch);
+        if (ratio < required) {
+          out.push({
+            rule: "contrast",
+            severity: "error",
+            file,
+            message: `${label}: ${state} (${bg} +${n} shade${n === 1 ? "" : "s"} = ${ref}), ${mode} — fg:${fg} contrast ${formatRatio(ratio)}, needs ${required}:1`,
+          });
+        }
+      }
+    }
+  }
+  return out;
+}

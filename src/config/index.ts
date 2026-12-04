@@ -1,0 +1,112 @@
+/** Shape of kerf.config.js. See docs/BRIEF.md "Config". */
+
+export type RoleValue = string | { light: string; dark: string };
+
+/**
+ * What a component sets. The same vocabulary as `s=` utilities, so a recipe
+ * reads like the markup it replaces: { "pad-y": 12, text: "sm", bg: "accent" }.
+ */
+export interface ComponentProps {
+  /** At least the viewport's height. */
+  screen?: boolean;
+  /** Centre the content both ways. */
+  center?: boolean;
+  /** Limit line length to a readable 65 characters. */
+  measure?: boolean;
+  /** Scroll sideways inside the element instead of widening the page. */
+  scroll?: boolean;
+  /** At most this wide (a value from `widths`), centred in the parent. */
+  max?: number;
+  pad?: number;
+  "pad-x"?: number;
+  "pad-y"?: number;
+  /** Padding on the top only. */
+  "pad-t"?: number;
+  /** Padding on the bottom only. */
+  "pad-b"?: number;
+  gap?: number;
+  stack?: number;
+  row?: number;
+  /** Equal grid columns, 1 to 12. */
+  grid?: number;
+  /** Columns this item spans in a grid. */
+  span?: number;
+  /** Cross-axis alignment of the children. */
+  align?: "start" | "center" | "end" | "stretch" | "baseline";
+  /** Main-axis distribution of the children. */
+  justify?: "start" | "center" | "end" | "between";
+  /** A text step name, e.g. "sm". */
+  text?: string;
+  weight?: "normal" | "medium" | "semibold" | "bold";
+  /** Colour role for text. */
+  fg?: string;
+  /** Colour role for the background. */
+  bg?: string;
+  /** Colour role for a 1px border. */
+  border?: string;
+  /** Colour role for a 1px top border. */
+  "border-t"?: string;
+  /** Colour role for a 1px bottom border. */
+  "border-b"?: string;
+  /** Stay in view while scrolling (position: sticky). */
+  sticky?: boolean;
+  /** The monospace font. */
+  mono?: boolean;
+  /** Use the brand radius. */
+  radius?: boolean;
+}
+
+export interface ComponentDef {
+  base?: ComponentProps;
+  variants?: Record<string, ComponentProps>;
+  /**
+   * Interactive components (buttons, links styled as buttons) get a derived
+   * hover/active background, a focus ring, and the tap-target check.
+   */
+  interactive?: boolean;
+  /** Shades the background moves on hover (default 1; active is one more). */
+  hover?: number;
+}
+
+export interface KerfConfig {
+  brand: {
+    hue: number;
+    chroma?: number;
+    radius?: number;
+    /** The page font: one family (given a system fallback) or a full stack. */
+    font?: string;
+    /** Monospace font for code and the `mono` utility, the same way. */
+    mono?: string;
+  };
+  color?: Record<string, RoleValue>;
+  space?: number[];
+  text?: {
+    base?: number;
+    ratio?: number;
+    steps?: string[];
+    /**
+     * Ratio on narrow screens (360px). When set, steps above base are fluid:
+     * they grow from this ratio to `ratio` at 1280px. Checks use the smaller size.
+     */
+    mobileRatio?: number;
+  };
+  rules?: { contrast?: "AA" | "AAA"; tapTarget?: number };
+  components?: Record<string, ComponentDef>;
+  /**
+   * Mobile-first breakpoints, min-width in px (default sm 640, md 768,
+   * lg 1024, xl 1280). Used as prefixes in s=: "stack 16 md:row 24".
+   */
+  breakpoints?: Record<string, number>;
+  /** Allowed max widths in px, for `max N` (default 320, 480, 640, 768, 1024, 1280). */
+  widths?: number[];
+  /** Folder with the site's source (default "src"). HTML and templates (PHP, Blade, Twig, ERB, Handlebars, Vue, Svelte, Astro, JSX) are compiled, everything else copied. */
+  input?: string;
+  /** Folder `kerf build` writes to (default "dist"). */
+  outDir?: string;
+  /** Stylesheet file name inside outDir (default "kerf.css"). */
+  css?: string;
+}
+
+export function defineConfig(config: KerfConfig): KerfConfig {
+  return config;
+}

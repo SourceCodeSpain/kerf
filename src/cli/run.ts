@@ -1,0 +1,399 @@
+import { existsSync, watch as fsWatch, type FSWatcher } from "node:fs";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { dirname, join, resolve, sep } from "node:path";
+import { formatDiagnostics } from "../diagnostics.js";
+import { closest } from "../util.js";
+import {
+  DEFAULTS,
+  ProjectError,
+  countBySeverity,
+  display,
+  findConfig,
+  loadConfig,
+  projectPaths,
+  runProject,
+  type LoadedConfig,
+  type WriteCache,
+} from "../node/project.js";
+
+export interface Io {
+  cwd: string;
+  out: (text: string) => void;
+  err: (text: string) => void;
+  /** Use ANSI colours (TTY and NO_COLOR unset). */
+  color?: boolean;
+  /** Stops watch mode (Ctrl+C in the terminal). */
+  signal?: AbortSignal;
+}
+
+const USAGE = `kerf <command> [options]
+
+Commands
+  init     create kerf.config.js (and src/index.html if src/ is missing)
+  check    compile without writing; exit 1 on errors
+  build    check, then write HTML, assets and the stylesheet to outDir
+
+Options
+  -w, --watch       check or build again on every change (Ctrl+C to stop)
+  --config <file>   config file (default: kerf.config.js)
+  --hue <0-360>     brand hue for init (default 250)
+  --force           init: overwrite an existing config
+  -h, --help        show this help
+  -v, --version     show the version`;
+
+interface Args {
+  command?: string;
+  config?: string;
+  hue?: string;
+  force: boolean;
+  watch: boolean;
+  help: boolean;
+  version: boolean;
+  unknown: string[];
+}
+
+export function parseArgs(argv: string[]): Args {
+  const args: Args = { force: false, watch: false, help: false, version: false, unknown: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    const [flag, inline] = a.startsWith("--") && a.includes("=") ? [a.slice(0, a.indexOf("=")), a.slice(a.indexOf("=") + 1)] : [a, undefined];
+    const value = () => inline ?? argv[++i];
+    if (flag === "--config") args.config = value();
+    else if (flag === "--hue") args.hue = value();
+    else if (flag === "--force") args.force = true;
+    else if (flag === "-w" || flag === "--watch") args.watch = true;
+    else if (flag === "-h" || flag === "--help") args.help = true;
+    else if (flag === "-v" || flag === "--version") args.version = true;
+    else if (!a.startsWith("-") && !args.command) args.command = a;
+    else args.unknown.push(a);
+  }
+  return args;
+}
+
+function paint(io: Io) {
+  const wrap = (code: number) => (s: string) => (io.color ? `\x1b[${code}m${s}\x1b[0m` : s);
+  return { red: wrap(31), yellow: wrap(33), green: wrap(32), dim: wrap(2) };
+}
+
+async function version(): Promise<string> {
+  const pkg = new URL("../../package.json", import.meta.url);
+  try {
+    return JSON.parse(await readFile(pkg, "utf8")).version;
+  } catch {
+    return "unknown";
+  }
+}
+
+export const configTemplate = (hue: number) => `import { defineConfig } from "@kerfcss/kerf";
+
+export default defineConfig({
+  // One hue generates the whole palette (OKLCH, steps 50–950) and a tinted neutral.
+  brand: { hue: ${hue}, chroma: 0.16, radius: 4 },
+
+  // Colour roles. A palette step (brand, neutral or danger), or { light, dark }. Single steps are mirrored
+  // for dark mode (50↔950, 600↔400). Defaults: surface, surface-raised, border,
+  // border-field, text, text-muted, text-link, text-danger, accent, on-accent.
+  // color: { "text-muted": "neutral.700" },
+
+  // Only these spacing values exist; anything else is a build error.
+  space: [0, 4, 8, 12, 16, 24, 32, 48, 64],
+
+  // Max widths for "max N", a centred column: <main s="max 1024 pad-x 16">.
+  // widths: [320, 480, 640, 768, 1024, 1280],
+
+  text: { base: 16, ratio: 1.25 },
+  rules: { contrast: "AA", tapTarget: 44 },
+
+  // Mobile-first widths in px, used as prefixes in s=: "stack 16 md:row 24".
+  // breakpoints: { sm: 640, md: 768, lg: 1024, xl: 1280 },
+
+  // Component recipes use the same words as s= in HTML.
+  // components: {
+  //   badge: { base: { "pad-x": 8, text: "sm", bg: "surface-raised", radius: true } },
+  // },
+
+  // HTML and templates here are compiled (s= becomes class=); the rest is copied.
+  // PHP, Blade, Twig, ERB, Handlebars, Vue, Svelte, Astro and JSX/TSX work too.
+  input: "${DEFAULTS.input}",
+  outDir: "${DEFAULTS.outDir}",
+});
+`;
+
+export const pageTemplate = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kerf</title>
+  <link rel="stylesheet" href="/${DEFAULTS.css}">
+</head>
+<body>
+  <main s="stack 24 pad 32">
+    <h1 s="2xl bold">It works</h1>
+    <p s="text-muted">Edit src/index.html, then run kerf build.</p>
+    <div s="row 12">
+      <a href="#" s="button primary">Primary</a>
+      <a href="#" s="button">Secondary</a>
+    </div>
+  </main>
+</body>
+</html>
+`;
+
+/** Whether the nearest package.json sets "type": "module". */
+export async function isModuleProject(dir: string): Promise<boolean> {
+  for (let d = dir; ; d = dirname(d)) {
+    const pkg = join(d, "package.json");
+    if (existsSync(pkg)) {
+      try {
+        return JSON.parse(await readFile(pkg, "utf8")).type === "module";
+      } catch {
+        return false;
+      }
+    }
+    if (dirname(d) === d) return false;
+  }
+}
+
+async function init(args: Args, io: Io): Promise<number> {
+  const c = paint(io);
+  const hue = args.hue === undefined ? 250 : Number(args.hue);
+  if (!Number.isFinite(hue) || hue < 0 || hue > 360) {
+    io.err(`--hue must be a number from 0 to 360, got "${args.hue}"`);
+    return 1;
+  }
+  const existing = findConfig(io.cwd, args.config);
+  if (existing && existsSync(existing) && !args.force) {
+    io.err(`${display(io.cwd, existing)} already exists (use --force to overwrite)`);
+    return 1;
+  }
+  // The config uses `import`: in a project that isn't "type": "module",
+  // a .js file makes Node warn on every run, so write .mjs there.
+  const name = args.config ?? ((await isModuleProject(io.cwd)) ? "kerf.config.js" : "kerf.config.mjs");
+  const path = join(io.cwd, name);
+  await writeFile(path, configTemplate(hue));
+  io.out(`${c.green("✓")} wrote ${display(io.cwd, path)}`);
+
+  const src = join(io.cwd, DEFAULTS.input);
+  if (!existsSync(src)) {
+    await mkdir(src, { recursive: true });
+    await writeFile(join(src, "index.html"), pageTemplate);
+    io.out(`${c.green("✓")} wrote ${DEFAULTS.input}/index.html`);
+  }
+  io.out(c.dim(`next: kerf build`));
+  return 0;
+}
+
+interface Outcome {
+  code: number;
+  /** Output paths of a successful build. */
+  written?: string[];
+}
+
+async function checkOrBuild(write: boolean, args: Args, io: Io, loaded: LoadedConfig, cache?: WriteCache): Promise<Outcome> {
+  const c = paint(io);
+  const { result, paths, counts, written, changed } = await runProject(io.cwd, loaded, { write, cache });
+  const { errors, warnings } = countBySeverity(result.diagnostics);
+
+  if (result.diagnostics.length) {
+    const text = formatDiagnostics(result.diagnostics)
+      .replace(/^✗/gm, c.red("✗"))
+      .replace(/^!/gm, c.yellow("!"));
+    io.err(text);
+  }
+
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const files = [
+    counts.html || !counts.templates ? plural(counts.html, "HTML file") : "",
+    counts.templates ? plural(counts.templates, "template") : "",
+  ].filter(Boolean).join(" and ");
+  const problems = [
+    errors && c.red(`${errors} error${errors === 1 ? "" : "s"}`),
+    warnings && c.yellow(`${warnings} warning${warnings === 1 ? "" : "s"}`),
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  if (errors) {
+    io.err(`\n${c.red("✗")} ${files}, ${problems}${write ? (cache ? " — kept the last good build" : " — nothing written") : ""}`);
+    return { code: 1 };
+  }
+  const suffix = problems ? `, ${problems}` : "";
+  if (write) {
+    const kb = (Buffer.byteLength(result.css) / 1024).toFixed(1);
+    const count = cache ? `${changed.length} of ${written.length} files written` : `${written.length} files`;
+    io.out(
+      `${c.green("✓")} ${files}${suffix} → ${display(io.cwd, paths.outDir)}/ ` +
+        `(${count}, ${display(io.cwd, paths.css)} ${kb} kB)`,
+    );
+  } else {
+    io.out(`${c.green("✓")} ${files} checked${suffix}`);
+  }
+  return { code: 0, written };
+}
+
+/** Editor and OS litter that shouldn't trigger a build. */
+const IGNORED = /(^|[\\/])(\.[^\\/]*|node_modules|[^\\/]*~|[^\\/]*\.swp|4913)$/;
+
+/**
+ * Check or build, then again whenever the input folder or the config
+ * changes, until stopped. A failed build leaves the last good output in
+ * place; outputs whose source was deleted are removed.
+ */
+async function watchProject(write: boolean, args: Args, io: Io): Promise<number> {
+  const c = paint(io);
+  const cache: WriteCache = new Map();
+  let previous = new Set<string>();
+  let watchers: FSWatcher[] = [];
+  let watchedInput: string | undefined;
+  let configPath: string | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let running = false;
+  let again = false;
+  const changes = new Set<string>();
+
+  const stamp = () => new Date().toTimeString().slice(0, 8);
+
+  const once = async () => {
+    running = true;
+    // Editors save through temp files that are gone by now: name the files
+    // that exist, unless only deletions happened.
+    const existing = [...changes].filter((f) => existsSync(resolve(io.cwd, f)));
+    const names = existing.length ? existing : [...changes];
+    const why = names.slice(0, 3).join(", ") + (names.length > 3 ? ` and ${names.length - 3} more` : "");
+    changes.clear();
+    if (why) io.out(c.dim(`\n[${stamp()}] ${why} changed`));
+    try {
+      const loaded = await loadConfig(io.cwd, args.config);
+      configPath = loaded.path;
+      watchInput(projectPaths(io.cwd, loaded.config).input);
+      // A changed config can change every output; don't trust the cache.
+      if (why.includes(display(io.cwd, loaded.path))) cache.clear();
+      const outcome = await checkOrBuild(write, args, io, loaded, cache);
+      if (outcome.written) {
+        const now = new Set(outcome.written);
+        for (const old of previous) {
+          if (!now.has(old)) {
+            await rm(old, { force: true });
+            cache.delete(old);
+          }
+        }
+        previous = now;
+      }
+    } catch (e) {
+      if (!(e instanceof ProjectError)) throw e;
+      io.err(`${c.red("✗")} ${e.message}`);
+    }
+    running = false;
+    if (again) {
+      again = false;
+      await once();
+    }
+  };
+
+  const changed = (path: string) => {
+    if (IGNORED.test(path)) return;
+    changes.add(display(io.cwd, path));
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (running) again = true;
+      else void once().catch(fail);
+    }, 60);
+  };
+
+  let failed: unknown;
+  let stop: () => void = () => {};
+  const fail = (e: unknown) => {
+    failed = e;
+    stop();
+  };
+
+  /**
+   * Watch the input folder (recursively) and the folder holding the config:
+   * the folder, not the file, since editors replace files on save, which
+   * ends a file watch. It also notices the input folder being created.
+   */
+  let inputWatcher: FSWatcher | undefined;
+  let rootWatcher: FSWatcher | undefined;
+  let rootDir: string | undefined;
+  const watchInput = (input: string) => {
+    if (input !== watchedInput || (!inputWatcher && existsSync(input))) {
+      inputWatcher?.close();
+      inputWatcher = undefined;
+      watchedInput = input;
+      if (existsSync(input)) {
+        inputWatcher = fsWatch(input, { recursive: true }, (_e, name) => name && changed(join(input, name.toString())));
+      }
+    }
+    const dir = configPath ? dirname(configPath) : io.cwd;
+    if (dir !== rootDir) {
+      rootWatcher?.close();
+      rootDir = dir;
+      rootWatcher = fsWatch(dir, (_e, name) => {
+        if (!name) return;
+        const full = resolve(dir, name.toString());
+        const input = watchedInput ?? "";
+        // The config itself, or the input folder (or a parent) being created or removed.
+        if (full === configPath || full === input || input.startsWith(full + sep)) changed(full);
+        // Before there is a config: any file that could be one.
+        else if (!configPath && /^kerf\.config\.m?js$/.test(name.toString())) changed(full);
+      });
+    }
+    watchers = [inputWatcher, rootWatcher].filter((w): w is FSWatcher => !!w);
+  };
+
+  io.out(c.dim(`kerf ${write ? "build" : "check"} --watch — Ctrl+C to stop`));
+  await once();
+  // Without a config (or with a broken one) nothing is watched yet: watch the folder.
+  if (!rootWatcher) watchInput(watchedInput ?? resolve(io.cwd, "src"));
+
+  await new Promise<void>((done) => {
+    stop = done;
+    if (io.signal?.aborted) return done();
+    io.signal?.addEventListener("abort", () => done(), { once: true });
+  });
+  clearTimeout(timer);
+  for (const w of watchers) w.close();
+  if (failed) throw failed;
+  return 0;
+}
+
+/** Run the CLI. Returns the exit code instead of exiting, so it can be tested. */
+export async function run(argv: string[], io: Io): Promise<number> {
+  const args = parseArgs(argv);
+  if (args.version) {
+    io.out(await version());
+    return 0;
+  }
+  if (args.help || !args.command) {
+    io.out(USAGE);
+    return args.help ? 0 : 1;
+  }
+  if (args.unknown.length) {
+    io.err(`unknown option${args.unknown.length > 1 ? "s" : ""}: ${args.unknown.join(" ")}\n\n${USAGE}`);
+    return 1;
+  }
+  try {
+    switch (args.command) {
+      case "init":
+        return await init(args, io);
+      case "check":
+      case "build": {
+        const write = args.command === "build";
+        if (args.watch) return await watchProject(write, args, io);
+        return (await checkOrBuild(write, args, io, await loadConfig(io.cwd, args.config))).code;
+      }
+      default: {
+        const near = closest(args.command, ["init", "check", "build"]);
+        io.err(`unknown command "${args.command}"${near ? ` → did you mean "kerf ${near}"?` : ""}\n\n${USAGE}`);
+        return 1;
+      }
+    }
+  } catch (e) {
+    if (e instanceof ProjectError) {
+      io.err(`${paint(io).red("✗")} ${e.message}`);
+      return 1;
+    }
+    throw e;
+  }
+}

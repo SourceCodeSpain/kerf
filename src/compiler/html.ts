@@ -1,0 +1,417 @@
+import { parse, parseFragment, type DefaultTreeAdapterMap } from "parse5";
+import { checkPair } from "../check/index.js";
+import { has } from "../util.js";
+import type { Diagnostic } from "../diagnostics.js";
+import { useAtom, type Usage } from "./css.js";
+import { BRACE_ATTRS, maskTemplate, type Format } from "./formats.js";
+import { atomClass, itemClasses, parseClasses, parseS, type Item } from "./items.js";
+import { WEIGHTS, componentProps, isFlag, isLargeText, type Atom, type Problem, type System } from "./system.js";
+
+type Node = DefaultTreeAdapterMap["node"];
+type Element = DefaultTreeAdapterMap["element"];
+
+/** What an element inherits from its ancestors. The page starts as text on surface. */
+interface Context {
+  fg: string;
+  bg: string;
+  px: number;
+  weight: number;
+}
+
+interface Edit {
+  start: number;
+  end: number;
+  text: string;
+}
+
+const isElement = (n: Node): n is Element => "tagName" in n;
+
+/** Input types that are buttons or hidden: named by their value, or not shown. */
+const NOT_FIELDS = new Set(["hidden", "submit", "button", "reset", "image"]);
+
+/** Elements a user types into or picks from. */
+function isField(el: Element): boolean {
+  if (el.tagName === "select" || el.tagName === "textarea") return true;
+  if (el.tagName !== "input") return false;
+  const type = el.attrs.find((a) => a.name === "type")?.value.toLowerCase();
+  return !type || !NOT_FIELDS.has(type);
+}
+
+/** Void elements never have children, written with "/>" or not. */
+const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
+
+/** k- class names inside template code: k-hide, k-md-pad-16, k-button--primary. */
+const CODE_CLASS = /(?<![\w-])k-[a-z0-9]+(?:-[a-z0-9]+)*(?:--[a-z0-9-]+)?/g;
+
+export interface HtmlResult {
+  html: string;
+  diagnostics: Diagnostic[];
+}
+
+/** Where an offset in the compiled text came from (layouts and includes are several files). */
+export type Locate = (offset: number) => { file: string; line: number };
+
+/** A location parse5 reports: the start offset is all that's needed. */
+type Loc = { startOffset: number } | null | undefined;
+
+/**
+ * Rewrite `s=` to `class=` (merged with any existing class), record what
+ * was used, and check contrast where an element changes fg or bg.
+ * The rest of the source is left byte-for-byte as written.
+ *
+ * Templates (PHP, Blade, Twig, JSX…) are read the same way: their code is
+ * masked first (see formats.ts), and `k-` class names found inside it are
+ * checked and included in the CSS, since code may add them at runtime.
+ */
+export function compileHtml(
+  source: string,
+  file: string,
+  sys: System,
+  usage: Usage,
+  format: Format = "html",
+  locate?: Locate,
+): HtmlResult {
+  const masked = maskTemplate(source, format);
+  const text = masked.text;
+  // Parse as a full document whenever the file has document-level tags:
+  // fragment parsing drops <html>/<head>/<body>, and their s= would be lost.
+  const isDocument = /<!doctype|<(html|head|body)[\s>]/i.test(text);
+  const opts = { sourceCodeLocationInfo: true } as const;
+  const root = isDocument ? parse(text, opts) : parseFragment(text, opts);
+  const isCode = (start: number, end: number) => masked.code.some(([s, e]) => s < end && e > start);
+  const lineStarts = [0];
+  for (let i = 0; i < source.length; i++) if (source[i] === "\n") lineStarts.push(i + 1);
+  /** File and line of an offset (or of a parse5 location). */
+  const where = (at: Loc | number): { file: string; line?: number } => {
+    const offset = typeof at === "number" ? at : at?.startOffset;
+    if (offset === undefined) return { file };
+    if (locate) return locate(offset);
+    let lo = 0;
+    let hi = lineStarts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (lineStarts[mid]! <= offset) lo = mid;
+      else hi = mid - 1;
+    }
+    return { file, line: lo + 1 };
+  };
+  // JSX writes className (class works in Preact and Solid, so either is read).
+  const classNames = format === "jsx" ? ["classname", "class"] : ["class"];
+  const newClassAttr = format === "jsx" ? "className" : "class";
+
+  const diagnostics: Diagnostic[] = [];
+  const edits: Edit[] = [];
+  const base = sys.baseStep;
+  const start: Context = { fg: "text", bg: "surface", px: base.minPx, weight: WEIGHTS.normal };
+
+  const report = (problems: Problem[], at: Loc | number, rule: Diagnostic["rule"] = "syntax") => {
+    for (const p of problems) {
+      diagnostics.push({ rule, severity: "error", ...where(at), message: p.message, suggestion: p.suggestion });
+    }
+  };
+
+  // Form fields and labels, checked once the whole file has been read
+  // (a <label for> can come after its field).
+  const fields: Array<{ el: Element; at: Loc; inLabel: boolean; unknown: boolean }> = [];
+  const labelFor = new Set<string>();
+  let labelForDynamic = false;
+
+  const visit = (node: Node, ctx: Context, inLabel = false) => {
+    let next = ctx;
+    let childInLabel = inLabel;
+    if (isElement(node)) {
+      next = element(node, ctx);
+      const tag = node.sourceCodeLocation?.startTag;
+      const tagSource = tag ? source.slice(tag.startOffset, tag.endOffset) : "";
+      // <Card /> in JSX, Vue, Svelte: HTML parsing would make the following
+      // siblings its children, so they keep the parent's context instead.
+      const selfClosed = tagSource.endsWith("/>") && !VOID.has(node.tagName);
+      if (selfClosed) next = ctx;
+      // <Input /> is a component, not the HTML element (the parser lowercases names).
+      const component = /^<[A-Z]/.test(tagSource);
+      const dynamic = !!tag && isCode(tag.startOffset, tag.endOffset);
+      // Code standing where an attribute name would be ({...props}, <?= $attrs ?>)
+      // parses as an attribute named with filler, and may add any attribute.
+      const spread = node.attrs.some((a) => a.name.startsWith("_"));
+      if (!component && node.tagName === "label") {
+        if (!selfClosed) childInLabel = true;
+        const f = attr(node, "for") ?? attr(node, "htmlfor");
+        if (f !== undefined) {
+          if (dynamic && isCodeAttr(node, f)) labelForDynamic = true;
+          else labelFor.add(f.value);
+        }
+      }
+      if (!component && ["pre", "code", "kbd", "samp"].includes(node.tagName)) usage.code = true;
+      if (!component && node.tagName === "table") usage.tables = true;
+      if (!component && isField(node)) {
+        usage.fields = true;
+        fields.push({ el: node, at: tag, inLabel, unknown: spread });
+      }
+    }
+    const children =
+      node.nodeName === "template" && "content" in node
+        ? (node as DefaultTreeAdapterMap["template"]).content.childNodes
+        : "childNodes" in node
+          ? node.childNodes
+          : [];
+    for (const child of children) visit(child, next, childInLabel);
+  };
+
+  /** An attribute by name, also as a Vue binding (:for, v-bind:for). */
+  const attr = (el: Element, name: string) =>
+    el.attrs.find((a) => a.name === name || a.name === `:${name}` || a.name === `v-bind:${name}`);
+  /** Is this attribute's value template code (or a Vue binding)? */
+  const isCodeAttr = (el: Element, a: { name: string }) => {
+    if (a.name.startsWith(":") || a.name.startsWith("v-bind:")) return true;
+    const l = el.sourceCodeLocation?.attrs?.[a.name];
+    return !!l && isCode(l.startOffset, l.endOffset);
+  };
+
+  /** Every field needs a name a screen reader can announce. */
+  const checkFields = () => {
+    for (const { el, at, inLabel, unknown } of fields) {
+      const named =
+        inLabel ||
+        ["aria-label", "aria-labelledby", "title"].some((n) => {
+          const a = attr(el, n);
+          return a && (a.value.trim() || isCodeAttr(el, a));
+        });
+      const id = attr(el, "id");
+      const linked = id && (isCodeAttr(el, id) || labelForDynamic || labelFor.has(id.value));
+      // A tag with template code in it (a spread, an echoed attribute) may add a name.
+      if (named || linked || unknown) {
+        const invalid = attr(el, "aria-invalid");
+        if (invalid?.value === "true" && !attr(el, "aria-describedby")) {
+          diagnostics.push({
+            rule: "forms",
+            severity: "warning",
+            ...where(at),
+            message: `<${el.tagName}> is aria-invalid but doesn't say why`,
+            suggestion: `aria-describedby="<id of the error message>"`,
+          });
+        }
+        continue;
+      }
+      const type = attr(el, "type")?.value;
+      const what = el.tagName === "input" && type ? `<input type="${type}">` : `<${el.tagName}>`;
+      const placeholder = attr(el, "placeholder") ? " (a placeholder isn't a label: it disappears as you type)" : "";
+      diagnostics.push({
+        rule: "forms",
+        severity: "error",
+        ...where(at),
+        message: `${what} has no label${placeholder}`,
+        suggestion: id?.value ? `<label for="${id.value}">…</label>` : `<label> around it, or an id and <label for>`,
+      });
+    }
+  };
+
+  const element = (el: Element, ctx: Context): Context => {
+    let sAttr = el.attrs.find((a) => a.name === "s");
+    const classAttr = el.attrs.find((a) => classNames.includes(a.name));
+    const loc = el.sourceCodeLocation;
+
+    // s= is read at build time, so it can't hold template code.
+    const sBound = el.attrs.find((a) => a.name === ":s" || a.name === "v-bind:s");
+    const sDynamic = sBound ?? (sAttr && loc?.attrs?.s && isCode(loc.attrs.s.startOffset, loc.attrs.s.endOffset) ? sAttr : undefined);
+    if (sDynamic) {
+      const at = loc?.attrs?.[sDynamic.name] ?? loc;
+      diagnostics.push({
+        rule: "syntax",
+        severity: "error",
+        ...where(at),
+        message: `s= can't contain template code: Kerf reads it at build time`,
+        suggestion: `fixed words in s=; k- classes in ${newClassAttr} for what changes at runtime`,
+      });
+      sAttr = undefined;
+    }
+
+    // Plain links take their colour from the text-link role (base CSS), not
+    // from the parent. Surfaces are covered by the config check; anything
+    // else is checked here.
+    const isLink =
+      el.tagName === "a" && el.attrs.some((a) => a.name === "href") && has(sys.theme.roles, "text-link");
+    const checkLink = (c: Context) => {
+      if (c.bg.startsWith("surface")) return;
+      const large = isLargeText(c.px, c.weight);
+      const d = checkPair("text-link", c.bg, sys.theme, { level: sys.level, large });
+      if (d) diagnostics.push({ ...d, ...where(loc) });
+    };
+
+    if (!sAttr && !classAttr?.value.includes("k-")) {
+      // A dynamic s= is left in place (already reported).
+      if (!isLink) return ctx;
+      checkLink(ctx);
+      return { ...ctx, fg: "text-link" };
+    }
+
+    const sLoc = sAttr ? loc?.attrs?.s : undefined;
+    const classLoc = classAttr ? loc?.attrs?.[classAttr.name] : undefined;
+    const line: Loc = sLoc ?? classLoc ?? loc;
+
+    const fromS = sAttr ? parseS(sAttr.value, sys) : { items: [], problems: [] };
+    const fromClass = classAttr ? parseClasses(classAttr.value, sys) : { items: [], problems: [] };
+    report(fromS.problems, sLoc ?? line);
+    report(fromClass.problems, classLoc ?? line);
+
+    const items: Item[] = [...fromClass.items, ...fromS.items];
+    /** Base (all widths) utilities by prop; breakpoint ones are tracked separately. */
+    const atoms = new Map<string, Atom>();
+    const atBreakpoints: Array<{ atom: Atom; bp: string }> = [];
+    const seen = new Map<string, Atom>();
+    const components = items.filter((i) => i.kind === "component");
+    for (const item of items) {
+      if (item.kind !== "atom") continue;
+      const key = `${item.bp ?? ""}:${item.atom.prop}`;
+      const prev = seen.get(key);
+      if (prev && atomClass(prev) !== atomClass(item.atom)) {
+        const where = item.bp ? `${item.bp}:` : "";
+        report([{ message: `${where}${item.atom.prop} set twice (${prev.value} and ${item.atom.value})` }], line);
+      }
+      seen.set(key, item.atom);
+      if (item.bp) atBreakpoints.push({ atom: item.atom, bp: item.bp });
+      else atoms.set(item.atom.prop, item.atom);
+    }
+    // show is display: revert, so on an element that is also a stack/row/grid
+    // it would undo that layout. The layout itself already shows the element.
+    const show = items.find((i) => i.kind === "atom" && i.atom.prop === "show") as
+      | Extract<Item, { kind: "atom" }>
+      | undefined;
+    const layout = items.find(
+      (i) => i.kind === "atom" && ["stack", "row", "grid", "center"].includes(i.atom.prop),
+    ) as Extract<Item, { kind: "atom" }> | undefined;
+    if (show && layout) {
+      const at = show.bp ? `${show.bp}:` : "";
+      const word = isFlag(layout.atom.prop) ? layout.atom.prop : `${layout.atom.prop} ${layout.atom.value}`;
+      report([{
+        message: `${at}show resets display, which would undo ${word}`,
+        suggestion: `${at}${word}`,
+      }], line);
+    }
+    const names = [...new Set(components.map((c) => c.name))];
+    if (names.length > 1) report([{ message: `one component per element, found ${names.join(" and ")}` }], line);
+
+    // Record usage for the stylesheet.
+    for (const item of items) {
+      if (item.kind === "atom") useAtom(usage, item.atom, item.bp);
+      else {
+        const set = usage.components.get(item.name) ?? new Set();
+        item.variants.forEach((v) => set.add(v));
+        usage.components.set(item.name, set);
+      }
+    }
+
+    // Rewrite s= into class=.
+    if (sAttr && sLoc) {
+      const existing = new Set((classAttr?.value ?? "").split(/\s+/));
+      const added = [...new Set(fromS.items.flatMap(itemClasses))].filter((c) => !existing.has(c));
+      let s = sLoc.startOffset;
+      while (s > 0 && /\s/.test(source[s - 1]!)) s--;
+      if (classAttr && classLoc) {
+        const merged = added.length ? mergeClassAttr(source.slice(classLoc.startOffset, classLoc.endOffset), added, format) : undefined;
+        if (merged) edits.push({ start: classLoc.startOffset, end: classLoc.endOffset, text: merged });
+        edits.push({ start: s, end: sLoc.endOffset, text: "" });
+      } else if (added.length) {
+        edits.push({ start: sLoc.startOffset, end: sLoc.endOffset, text: `${newClassAttr}="${added.join(" ")}"` });
+      } else {
+        edits.push({ start: s, end: sLoc.endOffset, text: "" });
+      }
+    }
+
+    // Work out what this element's text sits on.
+    const comp = components[0];
+    const def = comp && sys.components[comp.name];
+    const props = def ? componentProps(def, comp.variants) : {};
+    const fg = atoms.get("fg")?.value as string | undefined;
+    const bg = atoms.get("bg")?.value as string | undefined;
+    const textStep = sys.text.get((atoms.get("text")?.value as string | undefined) ?? props.text ?? "");
+    const weightName = (atoms.get("weight")?.value ?? props.weight) as keyof typeof WEIGHTS | undefined;
+    const linkColour = isLink && !fg && !props.fg;
+    // Text size and weight can change by breakpoint; "large text" must hold at
+    // every width, so take the smallest size and the lightest weight.
+    const sizes = [textStep?.minPx ?? ctx.px];
+    const weights = [weightName ? WEIGHTS[weightName] : ctx.weight];
+    for (const { atom } of atBreakpoints) {
+      if (atom.prop === "text") sizes.push(sys.text.get(atom.value)!.minPx);
+      if (atom.prop === "weight") weights.push(WEIGHTS[atom.value]);
+    }
+    const next: Context = {
+      fg: fg ?? props.fg ?? (linkColour ? "text-link" : ctx.fg),
+      bg: bg ?? props.bg ?? ctx.bg,
+      px: Math.min(...sizes),
+      weight: Math.min(...weights),
+    };
+
+    const setsColour = fg || bg || props.fg || props.bg;
+    if (linkColour && !bg && !props.bg) {
+      checkLink(next);
+    } else if (setsColour) {
+      const large = isLargeText(next.px, next.weight);
+      // The config check already covered the component on its own (on surface,
+      // default text). Only re-check here when the surroundings or utilities differ.
+      const coveredByConfig =
+        def &&
+        !fg &&
+        !bg &&
+        next.fg === (props.fg ?? "text") &&
+        next.bg === (props.bg ?? "surface") &&
+        !atoms.has("text") &&
+        !atoms.has("weight");
+      if (!coveredByConfig) {
+        const d = checkPair(next.fg, next.bg, sys.theme, { level: sys.level, large });
+        if (d) diagnostics.push({ ...d, ...where(line) });
+      }
+    }
+    return next;
+  };
+
+  visit(root as Node, start);
+  checkFields();
+
+  // k- classes written in template code (a PHP variable, a JSX condition, a
+  // Vue :class): checked and included in the CSS, without the contrast check,
+  // since what they end up on is only known at runtime.
+  for (const [s, e] of masked.code) {
+    for (const m of source.slice(s, e).matchAll(CODE_CLASS)) {
+      const r = parseClasses(m[0], sys, { partial: true });
+      report(r.problems, s + m.index!);
+      for (const item of r.items) {
+        if (item.kind === "atom") useAtom(usage, item.atom, item.bp);
+        else {
+          const set = usage.components.get(item.name) ?? new Set();
+          item.variants.forEach((v) => set.add(v));
+          usage.components.set(item.name, set);
+        }
+      }
+    }
+  }
+
+  let html = source;
+  for (const e of edits.sort((a, b) => b.start - a.start)) {
+    html = html.slice(0, e.start) + e.text + html.slice(e.end);
+  }
+  return { html, diagnostics };
+}
+
+/**
+ * Add classes to an existing class attribute, as written in the source:
+ *   class="a"            -> class="a k-x"            (template code inside is kept)
+ *   class=a              -> class="a k-x"
+ *   className={expr}     -> className={["k-x", expr].filter(Boolean).join(" ")}
+ */
+export function mergeClassAttr(raw: string, added: string[], format: Format): string | undefined {
+  const eq = raw.indexOf("=");
+  if (eq === -1) return `${raw}="${added.join(" ")}"`;
+  const name = raw.slice(0, eq).trimEnd();
+  const value = raw.slice(eq + 1).trim();
+  const q = value[0];
+  if ((q === '"' || q === "'") && value.endsWith(q)) {
+    const inner = value.slice(1, -1);
+    const sep = inner.trim() ? (/\s$/.test(inner) ? "" : " ") : "";
+    return `${name}=${q}${inner.trim() ? inner : ""}${sep}${added.join(" ")}${q}`;
+  }
+  if (q === "{" && BRACE_ATTRS.has(format)) {
+    const expr = value.slice(1, -1).trim();
+    return `${name}={[${JSON.stringify(added.join(" "))}, ${expr}].filter(Boolean).join(" ")}`;
+  }
+  return `${name}="${value} ${added.join(" ")}"`;
+}

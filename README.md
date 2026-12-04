@@ -1,0 +1,44 @@
+# Kerf
+
+A CSS framework that enforces your design system and accessibility when you build.
+
+You describe the system once: a brand hue, a spacing scale, a type scale, colour roles and a few components. In markup you write `s="…"` with words from it; Kerf rewrites that to classes and writes a stylesheet with exactly what your pages use.
+
+```html
+<main s="max 1024 pad 24 stack 16 md:grid 3">
+  <a href="/start" s="button primary">Start</a>
+  <p s="text-muted">No account needed.</p>
+</main>
+```
+
+It checks the work as it goes. Off-scale values, WCAG contrast failures (against the background each element actually sits on, in light and dark mode), buttons below the tap-target size and form fields without labels are build errors, with the file, the line and a fix:
+
+```
+✗ src/index.html:2  pad 13 — not in space scale → nearest: 12 or 16
+✗ src/index.html:4  fg:text on bg:accent — contrast 2.2:1, needs 4.5:1 → try fg:on-accent
+```
+
+## Start
+
+```sh
+npm install --save-dev @kerfcss/kerf
+npx kerf init
+npx kerf build          # src/ → dist/, with dist/kerf.css
+npx kerf build --watch
+```
+
+With Vite:
+
+```js
+// vite.config.js
+import kerf from "@kerfcss/kerf/vite";
+export default { plugins: [kerf()] };
+```
+
+Plain HTML pages can share layouts and partials: `<kerf-layout src="_layouts/base.html">` wraps a page, `<kerf-include src="_partials/footer.html">` drops one in, and links to the current page get `aria-current="page"`.
+
+Works in HTML, PHP, Blade, Twig, Nunjucks, Liquid, ERB, EJS, Handlebars, Vue, Svelte, Astro and JSX/TSX. Node 20 or later.
+
+## Documentation
+
+https://kerfcss.dev/docs/

@@ -1,0 +1,546 @@
+import { describe, expect, test } from "vitest";
+import { buildSystem, compile, formatDiagnostics, parseS, type KerfConfig } from "../src/index.js";
+import { fontStack } from "../src/compiler/css.js";
+
+const config: KerfConfig = { brand: { hue: 250 } };
+const one = (source: string, cfg: KerfConfig = config) => {
+  const r = compile(cfg, [{ path: "page.html", source }]);
+  return { ...r, html: r.files[0]?.html ?? "" };
+};
+const sys = buildSystem(config).system!;
+
+describe("parseS", () => {
+  test("components, variants and every utility kind", () => {
+    const { items, problems } = parseS("button primary pad-x 24 stack 8 lg semibold text-muted bg-accent border-border", sys);
+    expect(problems).toEqual([]);
+    expect(items).toEqual([
+      { kind: "component", name: "button", variants: ["primary"] },
+      { kind: "atom", atom: { prop: "pad-x", value: 24 } },
+      { kind: "atom", atom: { prop: "stack", value: 8 } },
+      { kind: "atom", atom: { prop: "text", value: "lg" } },
+      { kind: "atom", atom: { prop: "weight", value: "semibold" } },
+      { kind: "atom", atom: { prop: "fg", value: "text-muted" } },
+      { kind: "atom", atom: { prop: "bg", value: "accent" } },
+      { kind: "atom", atom: { prop: "border", value: "border" } },
+    ]);
+  });
+
+  test("variants only bind straight after their component", () => {
+    expect(parseS("pad 8 primary", sys).problems[0]?.message).toBe('unknown "primary"');
+  });
+
+  test("problems: off-scale, missing value, stray number, typos, prototype names", () => {
+    const msg = (s: string) => parseS(s, sys).problems.map((p) => [p.message, p.suggestion]);
+    expect(msg("pad 13")).toEqual([["pad 13 — not in space scale", "nearest: 12 or 16"]]);
+    expect(msg("pad 100")).toEqual([["pad 100 — not in space scale", "nearest: 64"]]);
+    expect(msg("gap")[0]![0]).toMatch(/^gap needs a value from the space scale/);
+    expect(msg("16")[0]![0]).toMatch(/^16 — a number needs a property/);
+    expect(msg("buton")).toEqual([['unknown "buton"', "button"]]);
+    expect(msg("bg-acent")).toEqual([['bg "acent" — not a colour role', "accent"]]);
+    expect(msg("constructor")[0]![0]).toBe('unknown "constructor"');
+    expect(msg("bg-toString")[0]![0]).toBe('bg "toString" — not a colour role');
+  });
+});
+
+describe("rewriting markup", () => {
+  test("s= becomes class=, and the rest is untouched", () => {
+    const src = `<div class="x"\n     s="button primary">a</div><p s='pad 16'>b</p><!-- <p s="pad 99"> --><i s=sm>c</i>`;
+    expect(one(src).html).toBe(
+      `<div class="x k-button k-button--primary">a</div><p class="k-pad-16">b</p><!-- <p s="pad 99"> --><i class="k-text-sm">c</i>`,
+    );
+  });
+
+  test("repeating the same item is harmless and doesn't repeat the class", () => {
+    const r = one(`<p s="on-accent bg-accent on-accent">x</p>`);
+    expect(r.html).toBe(`<p class="k-fg-on-accent k-bg-accent">x</p>`);
+    expect(r.diagnostics).toEqual([]);
+  });
+
+  test("an s= with nothing valid is removed, along with its leading space", () => {
+    expect(one(`<p id="a" s="nope">x</p>`).html).toBe(`<p id="a">x</p>`);
+  });
+
+  test("full documents and <template> content are handled", () => {
+    const r = one(`<!doctype html><html><head></head><body><template><b s="bold">x</b></template></body></html>`);
+    expect(r.html).toContain(`<b class="k-weight-bold">`);
+    expect(r.css).toContain(".k-weight-bold");
+  });
+
+  test("existing class values are escaped, not broken", () => {
+    expect(one(`<p class="a&amp;b" s="pad 8">x</p>`).html).toBe(`<p class="a&amp;b k-pad-8">x</p>`);
+  });
+});
+
+describe("diagnostics from markup", () => {
+  test("point at the line of the s= attribute, in the brief's format", () => {
+    const r = one(`<main>\n  <p>ok</p>\n  <div s="pad 13">x</div>\n</main>`);
+    expect(formatDiagnostics(r.diagnostics)).toBe("✗ page.html:3  pad 13 — not in space scale → nearest: 12 or 16");
+    expect(r.ok).toBe(false);
+  });
+
+  test("duplicate props and two components on one element", () => {
+    const r = one(`<p s="pad 8 pad 16">a</p>\n<p s="button card">b</p>`);
+    expect(r.diagnostics.map((d) => [d.line, d.message])).toEqual([
+      [1, "pad set twice (8 and 16)"],
+      [2, "one component per element, found button and card"],
+    ]);
+  });
+
+  test("hand-written k- classes are checked too", () => {
+    const r = one(`<p class="k-pad-13 k-pdd-16">a</p>\n<p class="k-button--primary">b</p>`);
+    expect(r.diagnostics.map((d) => [d.line, d.message, d.suggestion])).toEqual([
+      [1, 'class "k-pad-13": pad 13 — not in space scale', "nearest: 12 or 16"],
+      [1, 'unknown class "k-pdd-16"', "k-pad-16"],
+      [2, '"k-button--primary" without "k-button"', 'class="k-button k-button--primary"'],
+    ]);
+  });
+});
+
+describe("contrast through the tree", () => {
+  test("text inherits the nearest background (the brief's example)", () => {
+    const r = one(`<div s="bg-accent">\n  <p s="text-muted">a</p>\n  <p s="on-accent">b</p>\n</div>`);
+    const lines = r.diagnostics.map((d) => `${d.line}: ${d.message} → ${d.suggestion}`);
+    expect(lines).toEqual([
+      expect.stringMatching(/^1: fg:text on bg:accent — contrast \d\.\d:1, needs 4\.5:1 → fg:on-accent$/),
+      expect.stringMatching(/^2: fg:text-muted on bg:accent — contrast \d\.\d:1, needs 4\.5:1 → fg:on-accent$/),
+    ]);
+  });
+
+  test("a component with its own background is fine anywhere; its config check isn't repeated", () => {
+    expect(one(`<div s="bg-accent on-accent"><a s="button">x</a><a s="button primary">y</a></div>`).diagnostics).toEqual([]);
+  });
+
+  test("large text gets the lower threshold", () => {
+    const cfg: KerfConfig = { brand: { hue: 250 }, color: { subtle: "neutral.500" } };
+    // neutral.500 on the surfaces is 3.3:1 (light) and 4.4:1 (dark): fails body text, passes large.
+    expect(one(`<p s="subtle">x</p>`, cfg).diagnostics.some((d) => d.line === 1 && d.rule === "contrast")).toBe(true);
+    expect(one(`<h1 s="2xl subtle">x</h1>`, cfg).diagnostics.filter((d) => d.file === "page.html")).toEqual([]);
+  });
+});
+
+describe("links", () => {
+  test("plain links take the text-link role in CSS", () => {
+    const { css } = one(`<a href="/">x</a>`);
+    expect(css).toContain(":where(a[href]) {\n  color: var(--k-text-link);\n}");
+    expect(css).toContain("--k-text-link:");
+  });
+
+  test("plain links on a non-surface background are checked", () => {
+    const r = one(`<div s="bg-accent on-accent">\n  <a href="/">x</a>\n  <a href="/" s="on-accent">y</a>\n  <a href="/" s="button">z</a>\n</div>`);
+    expect(r.diagnostics.map((d) => [d.line, d.message.replace(/\d\.\d:1/, "N")])).toEqual([
+      [2, "fg:text-link on bg:accent — contrast N, needs 4.5:1"],
+    ]);
+    expect(r.diagnostics[0]!.suggestion).toBe("fg:on-accent");
+  });
+
+  test("links on the page surfaces pass for every hue (checked once, in config)", () => {
+    for (let hue = 0; hue < 360; hue += 10) {
+      expect(one(`<a href="/">x</a><div s="card"><a href="/">y</a></div>`, { brand: { hue } }).diagnostics).toEqual([]);
+    }
+  });
+});
+
+describe("layout flags: screen and center", () => {
+  test("take no value, become k-screen / k-center, and work as hand-written classes", () => {
+    const r = one(`<body s="screen center">\n<main class="k-center">x</main>\n<p s="screen 16">y</p>\n</body>`);
+    expect(r.html).toContain(`<body class="k-screen k-center">`);
+    expect(r.diagnostics.map((d) => [d.line, d.message])).toEqual([
+      [3, "16 — a number needs a property before it (pad, pad-x, pad-y, pad-t, pad-b, gap, stack, row, max, grid, span)"],
+    ]);
+    expect(r.css).toContain(".k-screen {\n  min-height: 100vh;\n  min-height: 100dvh;\n}");
+    expect(r.css).toContain(".k-center {\n  display: grid;\n  place-items: center;\n}");
+    expect(parseS("centre", sys).problems[0]?.suggestion).toBe("center");
+  });
+
+  test("usable in component recipes; false means not applied", () => {
+    const r = one(`<div s="hero">x</div>`, {
+      brand: { hue: 250 },
+      components: { hero: { base: { screen: true, center: false, pad: 32 } } },
+    });
+    expect(r.diagnostics).toEqual([]);
+    expect(r.css).toMatch(/\.k-hero \{\n {2}min-height: 100vh;\n {2}min-height: 100dvh;\n {2}padding: 2rem;\n\}/);
+  });
+
+  test("the base layer removes the body margin so screen doesn't scroll", () => {
+    expect(one(`<p>x</p>`).css).toMatch(/:where\(body\) \{\n {2}margin: 0;/);
+  });
+});
+
+describe("text scale", () => {
+  const wide = buildSystem({ brand: { hue: 250 }, text: { steps: ["sm", "base", "lg", "xl", "2xl", "3xl", "4xl", "5xl", "6xl"] } }).system!;
+
+  test("line height and letter spacing tighten as text grows", () => {
+    const step = (n: string) => wide.text.get(n)!;
+    expect([step("base").lineHeight, step("base").tracking]).toEqual([1.5, 0]);
+    expect([step("2xl").lineHeight, step("2xl").tracking]).toEqual([1.25, -0.01]);
+    expect([step("3xl").lineHeight, step("3xl").tracking]).toEqual([1.1, -0.02]); // 39px
+    expect([step("4xl").lineHeight, step("4xl").tracking]).toEqual([1, -0.03]); // 48.8px
+    expect([step("6xl").lineHeight, step("6xl").tracking]).toEqual([1, -0.03]);
+  });
+
+  test("display steps get letter-spacing in CSS; body steps don't", () => {
+    const { css } = one(`<h1 s="3xl">a</h1><p s="sm">b</p>`);
+    expect(css).toMatch(/\.k-text-3xl \{\n {2}font-size: 2\.4413rem;\n {2}line-height: 1\.1;\n {2}letter-spacing: -0\.02em;\n\}/);
+    expect(css).toMatch(/\.k-text-sm \{\n {2}font-size: 0\.8rem;\n {2}line-height: 1\.5;\n\}/);
+  });
+
+  test("fixed sizes unless mobileRatio is set", () => {
+    expect(one(`<h1 s="3xl">a</h1>`).css).not.toContain("clamp(");
+  });
+
+  test("mobileRatio makes steps above base fluid between 360px and 1280px", () => {
+    const fluid: KerfConfig = { brand: { hue: 250 }, text: { mobileRatio: 1.2 } };
+    const { css } = one(`<h1 s="3xl">a</h1><p s="base">b</p><small s="sm">c</small>`, fluid);
+    // 3xl: 16·1.2⁴ = 33.18px at 360px → 16·1.25⁴ = 39.06px at 1280px.
+    expect(css).toContain("font-size: clamp(2.0737rem, 1.9299rem + 0.6391vw, 2.4413rem)");
+    expect(css).toMatch(/\.k-text-base \{\n {2}font-size: 1rem;/);
+    expect(css).toMatch(/\.k-text-sm \{\n {2}font-size: 0\.8rem;/);
+  });
+
+  test("checks use the mobile size: large text on desktop may not be large on a phone", () => {
+    const color = { subtle: "neutral.500" }; // 3.3:1 light: passes only as large text
+    const fixed = one(`<h2 s="xl subtle">a</h2>`, { brand: { hue: 250 }, color });
+    expect(fixed.diagnostics).toEqual([]); // xl = 25px ≥ 24px: large
+    const fluid = one(`<h2 s="xl subtle">a</h2>`, { brand: { hue: 250 }, color, text: { mobileRatio: 1.2 } });
+    expect(fluid.diagnostics[0]?.message).toMatch(/^fg:subtle on bg:surface .*needs 4\.5:1$/); // 23.04px on phones
+  });
+});
+
+describe("brand.font", () => {
+  test("one family gets a fallback stack; a full stack is used as written", () => {
+    expect(fontStack()).toMatch(/^system-ui/);
+    expect(fontStack("Inter")).toMatch(/^Inter, system-ui/);
+    expect(fontStack("IBM Plex Sans")).toMatch(/^"IBM Plex Sans", system-ui/);
+    expect(fontStack(`ui-monospace, "SF Mono", monospace`)).toBe(`ui-monospace, "SF Mono", monospace`);
+  });
+});
+
+describe("component recipes in config", () => {
+  test("bad values, tap targets and hover states are reported against the config", () => {
+    const r = compile(
+      {
+        brand: { hue: 250 },
+        color: { "chip-bg": "neutral.200", "chip-text": "neutral.700" },
+        components: {
+          chip: { interactive: true, base: { "pad-y": 12, bg: "chip-bg", fg: "chip-text" } },
+          tiny: { interactive: true, base: { "pad-y": 4, text: "sm", border: "border" } },
+          bad: { base: { pad: 13, text: "huge" } },
+          accent: { base: { pad: 8 } },
+        },
+      },
+      [],
+    );
+    const lines = formatDiagnostics(r.diagnostics).split("\n");
+    expect(lines).toContain(
+      "✗ kerf.config.js  chip: hover (chip-bg +1 shade = neutral.300), light — fg:chip-text contrast 4.2:1, needs 4.5:1",
+    );
+    expect(lines).toContain(
+      "✗ kerf.config.js  chip: active (chip-bg +2 shades = neutral.600), dark — fg:chip-text contrast 3.1:1, needs 4.5:1",
+    );
+    expect(lines).toContain("✗ kerf.config.js  tiny — tap target 29.2px tall, needs 44px → try pad-y 12");
+    expect(lines).toContain("✗ kerf.config.js  components.bad.base: pad 13 — not in space scale → nearest: 12 or 16");
+    expect(lines.some((l) => l.includes('components.accent — "accent" can\'t be a component name'))).toBe(true);
+    expect(r.files).toEqual([]);
+  });
+
+  test("the default components pass every check for every hue", () => {
+    for (let hue = 0; hue < 360; hue += 10) {
+      expect(compile({ brand: { hue } }, []).diagnostics, `hue ${hue}`).toEqual([]);
+    }
+  });
+});
+
+describe("generated CSS", () => {
+  const { css } = one(`<a s="button primary pad-x 24">x</a><p s="text-muted pad 8">y</p><span class="k-gap-4">z</span>`);
+
+  test("only what is used", () => {
+    expect(css).toContain(".k-button {");
+    expect(css).toContain(".k-button--primary {");
+    expect(css).toContain(".k-pad-x-24 {");
+    expect(css).toContain(".k-gap-4 {");
+    expect(css).not.toContain(".k-card");
+    expect(css).not.toContain(".k-pad-16");
+  });
+
+  test("variants after their base, utilities after components", () => {
+    expect(css.indexOf(".k-button {")).toBeLessThan(css.indexOf(".k-button--primary {"));
+    expect(css.indexOf(".k-button--primary {")).toBeLessThan(css.indexOf(".k-pad-8 {"));
+    expect(css.indexOf(".k-pad-8 {")).toBeLessThan(css.indexOf(".k-pad-x-24 {"));
+  });
+
+  test("roles and derived states as custom properties, light and dark", () => {
+    expect(css).toMatch(/:root \{\n {2}color-scheme: light dark;\n {2}--k-surface: oklch\(97\.5% /);
+    expect(css).toContain(":root:not([data-theme=\"light\"])");
+    expect(css).toContain(":root[data-theme=\"dark\"]");
+    expect(css).toContain("--k-accent-shade-1:");
+    expect(css).toContain(".k-button--primary:hover {\n  background-color: var(--k-accent-shade-1);\n}");
+    expect(css).toContain(".k-button:focus-visible {\n  outline: 2px solid var(--k-accent);");
+  });
+
+  test("interactive components are boxes without underline; stacks own their spacing", () => {
+    expect(css).toMatch(/\.k-button \{\n {2}display: inline-flex;[\s\S]*?text-decoration: none;[\s\S]*?font-family: inherit;/);
+    expect(css).not.toMatch(/\.k-button--primary \{\n {2}display/);
+    const { css: stack } = one(`<main s="stack 16"><h1>a</h1><p>b</p></main>`);
+    expect(stack).toContain(".k-stack-16 > * {\n  margin-block: 0;\n}");
+  });
+
+  test("sizes in rem from the scales", () => {
+    expect(css).toContain(".k-pad-x-24 {\n  padding-inline: 1.5rem;\n}");
+    expect(css).toContain("padding-block: 0.75rem");
+  });
+});
+
+describe("responsive breakpoints", () => {
+  test("bp: prefix applies a utility from that width up", () => {
+    const { items, problems } = parseS("stack 16 md:row 24 lg:pad 32 md:center sm:3xl", sys);
+    expect(problems).toEqual([]);
+    expect(items).toEqual([
+      { kind: "atom", atom: { prop: "stack", value: 16 } },
+      { kind: "atom", atom: { prop: "row", value: 24 }, bp: "md" },
+      { kind: "atom", atom: { prop: "pad", value: 32 }, bp: "lg" },
+      { kind: "atom", atom: { prop: "center", value: true }, bp: "md" },
+      { kind: "atom", atom: { prop: "text", value: "3xl" }, bp: "sm" },
+    ]);
+    expect(one(`<div s="stack 16 md:row 24">x</div>`).html).toBe(`<div class="k-stack-16 k-md-row-24">x</div>`);
+  });
+
+  test("problems: unknown breakpoint, empty prefix, colours, components, off-scale", () => {
+    const msg = (s: string) => parseS(s, sys).problems.map((p) => [p.message, p.suggestion]);
+    expect(msg("mdd:pad 16")).toEqual([['unknown breakpoint "mdd" (sm, md, lg, xl)', "md:pad"]]);
+    expect(msg("md:")[0]![0]).toBe('"md:" needs a utility after it, e.g. md:pad 32');
+    expect(msg("md:bg-accent")[0]![0]).toBe("md:bg-accent — colours can't change by breakpoint (contrast is checked once per element)");
+    expect(msg("md:text-muted")[0]![0]).toMatch(/colours can't change by breakpoint/);
+    expect(msg("md:button")[0]![0]).toBe("md:button — components can't change by breakpoint; use md: on utilities");
+    expect(msg("md:pad 13")).toEqual([["md:pad 13 — not in space scale", "nearest: 12 or 16"]]);
+    expect(msg("md:pdd 16")).toEqual([['unknown "md:pdd"', "md:pad"]]);
+  });
+
+  test("set twice only counts within the same breakpoint", () => {
+    expect(one(`<p s="pad 8 md:pad 16 lg:pad 32">a</p>`).diagnostics).toEqual([]);
+    expect(one(`<p s="md:pad 8 md:pad 16">a</p>`).diagnostics.map((d) => d.message)).toEqual(["md:pad set twice (8 and 16)"]);
+  });
+
+  test("hand-written k-<bp>- classes", () => {
+    const r = one(`<p class="k-md-pad-16 k-md-bg-accent k-mdd-pad-16">a</p>`);
+    expect(r.diagnostics.map((d) => [d.message, d.suggestion])).toEqual([
+      [`class "k-md-bg-accent": colours can't change by breakpoint (contrast is checked once per element)`, undefined],
+      ['unknown class "k-mdd-pad-16"', "k-md-pad-16"],
+    ]);
+    expect(r.css).toContain(".k-md-pad-16 {");
+  });
+
+  test("CSS: media queries in em after the base utilities, smallest first", () => {
+    const { css } = one(`<div s="stack 16 xl:pad 64 md:row 24 lg:row 32 md:pad 32">x</div>`);
+    const at = (s: string) => css.indexOf(s);
+    expect(at(".k-stack-16 {")).toBeGreaterThan(-1);
+    expect(at("@media (min-width: 48em)")).toBeGreaterThan(at(".k-stack-16 {"));
+    expect(at("@media (min-width: 64em)")).toBeGreaterThan(at("@media (min-width: 48em)"));
+    expect(at("@media (min-width: 80em)")).toBeGreaterThan(at("@media (min-width: 64em)"));
+    expect(css).not.toContain("40em"); // sm unused
+    expect(css).toContain("@media (min-width: 48em) {\n  .k-md-pad-32 {\n    padding: 2rem;\n  }\n\n  .k-md-row-24 {");
+    expect(css).toContain("  .k-md-row-24 > * {\n    margin-block: 0;\n  }");
+  });
+
+  test("stack and row set the same properties, so one can replace the other", () => {
+    const { css } = one(`<div s="stack 16 md:row 24">x</div>`);
+    const decls = (cls: string) =>
+      [...new RegExp(`\\.${cls} \\{([^}]*)\\}`).exec(css)![1]!.matchAll(/([a-z-]+):/g)].map((m) => m[1]).sort();
+    expect(decls("k-stack-16")).toEqual(decls("k-md-row-24"));
+  });
+
+  test("custom breakpoints, sorted; bad names and widths are config errors", () => {
+    const cfg: KerfConfig = { brand: { hue: 250 }, breakpoints: { wide: 1440, tablet: 700 } };
+    const r = one(`<p s="tablet:pad 16 wide:pad 32">a</p>`, cfg);
+    expect(r.diagnostics).toEqual([]);
+    expect(r.css.indexOf("43.75em")).toBeLessThan(r.css.indexOf("90em"));
+    expect(parseS("md:pad 16", buildSystem(cfg).system!).problems[0]!.message).toBe('unknown breakpoint "md" (tablet, wide)');
+
+    const bad = buildSystem({ brand: { hue: 250 }, breakpoints: { pad: 700, "Big-1": 900, zero: 0 } });
+    expect(bad.diagnostics.map((d) => d.message)).toEqual([
+      expect.stringMatching(/^breakpoints\.zero — must be a width/),
+      expect.stringMatching(/^breakpoints\.pad — use lowercase/),
+      expect.stringMatching(/^breakpoints\.Big-1 — use lowercase/),
+    ]);
+  });
+
+  test("large text has to be large at every width", () => {
+    const cfg: KerfConfig = { brand: { hue: 250 }, color: { subtle: "neutral.500" } };
+    expect(one(`<h1 s="2xl subtle">x</h1>`, cfg).diagnostics).toEqual([]);
+    // Grows to 2xl on md, but is body size on phones: needs body contrast.
+    expect(one(`<h1 s="md:2xl subtle">x</h1>`, cfg).diagnostics[0]?.message).toMatch(/needs 4\.5:1$/);
+    // Large from bold on desktop only isn't enough either.
+    expect(one(`<h1 s="lg md:bold subtle">x</h1>`, cfg).diagnostics[0]?.message).toMatch(/needs 4\.5:1$/);
+  });
+});
+
+describe("width, grid, alignment, hide/show", () => {
+  test("parse into atoms and classes", () => {
+    const { items, problems } = parseS("max 1024 measure grid 3 span 2 align start justify between hide md:show", sys);
+    expect(problems).toEqual([]);
+    expect(items.map((i) => i.kind === "atom" && [i.atom.prop, i.atom.value, i.bp])).toEqual([
+      ["max", 1024, undefined],
+      ["measure", true, undefined],
+      ["grid", 3, undefined],
+      ["span", 2, undefined],
+      ["align", "start", undefined],
+      ["justify", "between", undefined],
+      ["hide", true, undefined],
+      ["show", true, "md"],
+    ]);
+    expect(one(`<div s="stack 16 md:grid 3 align start">x</div>`).html).toBe(
+      `<div class="k-stack-16 k-md-grid-3 k-align-start">x</div>`,
+    );
+  });
+
+  test("off-scale widths, bad column counts and alignment words", () => {
+    const msg = (s: string) => parseS(s, sys).problems.map((p) => [p.message, p.suggestion]);
+    expect(msg("max 1040")).toEqual([["max 1040 — not in width scale", "nearest: 1024 or 1280"]]);
+    expect(msg("max")[0]![0]).toBe("max needs a value from the width scale (320, 480, 640, 768, 1024, 1280)");
+    expect(msg("grid 13")[0]![0]).toBe("grid needs a number of columns, 1 to 12 (got 13)");
+    expect(msg("span 0")[0]![0]).toBe("span needs a number of columns to span, 1 to 12 (got 0)");
+    expect(msg("justify betwen")).toEqual([['justify "betwen" — not one of start, center, end, between', "between"]]);
+    // A missing value doesn't swallow the next item.
+    expect(parseS("align text-muted", sys)).toMatchObject({
+      items: [{ kind: "atom", atom: { prop: "fg", value: "text-muted" } }],
+      problems: [{ message: "align needs one of start, center, end, stretch, baseline" }],
+    });
+    expect(one(`<p class="k-max-1040 k-grid-4 k-md-align-top">a</p>`).diagnostics.map((d) => d.suggestion)).toEqual([
+      "nearest: 1024 or 1280",
+      "start",
+    ]);
+    expect(parseS("row 16 align top justify space-between", sys).problems.map((p) => p.suggestion)).toEqual(["start", "between"]);
+  });
+
+  test("custom width scale; bad widths are config errors", () => {
+    const cfg: KerfConfig = { brand: { hue: 250 }, widths: [600, 1040] };
+    expect(one(`<main s="max 1040">x</main>`, cfg).css).toContain(
+      ".k-max-1040 {\n  max-width: 65rem;\n  width: 100%;\n  margin-inline: auto;\n}",
+    );
+    expect(buildSystem({ brand: { hue: 250 }, widths: [0] }).diagnostics[0]?.message).toMatch(/^widths — every width/);
+  });
+
+  test("CSS: grid columns, spans, alignment, measure, hide/show", () => {
+    const { css } = one(`<div s="grid 3 gap 24 justify between"><p s="span 2 measure">a</p><p s="hide md:show">b</p></div>`);
+    expect(css).toContain("grid-template-columns: repeat(3, minmax(0, 1fr));");
+    expect(css).toContain(".k-span-2 {\n  grid-column: span 2 / span 2;\n}");
+    expect(css).toContain(".k-justify-between {\n  justify-content: space-between;\n}");
+    expect(css).toContain(".k-measure {\n  max-width: 65ch;\n}");
+    expect(css).toContain(".k-hide {\n  display: none;\n}");
+    expect(css).toContain("@media (min-width: 48em) {\n  .k-md-show {\n    display: revert;\n  }");
+    // Border-box, so "max 1024 pad 24" is 1024 wide in total, not 1072.
+    expect(css).toContain(":where(*, ::before, ::after) {\n  box-sizing: border-box;\n}");
+    // hide comes after the layout props, so it wins on the same element.
+    expect(css.indexOf(".k-hide {")).toBeGreaterThan(css.indexOf(".k-grid-3 {"));
+  });
+
+  test("stack, row and grid switch cleanly; an explicit align survives the switch", () => {
+    const { css } = one(`<div s="stack 16 md:row 24 lg:grid 3 align start">x</div>`);
+    expect(css).toContain("align-items: var(--k-align, stretch)");
+    expect(css).toContain("align-items: var(--k-align, center)");
+    expect(css).toContain(".k-align-start {\n  --k-align: start;\n  align-items: start;\n}");
+    // Registered so it doesn't leak into nested rows.
+    expect(css).toMatch(/^@property --k-align \{\n {2}syntax: "\*";\n {2}inherits: false;\n\}/);
+    expect(one(`<div s="row 16">x</div>`).css).not.toContain("@property");
+  });
+
+  test("show on a stack/row/grid would undo it: use the layout at the breakpoint instead", () => {
+    const r = one(`<nav s="row 16 hide md:show">a</nav>`);
+    expect(r.diagnostics.map((d) => [d.message, d.suggestion])).toEqual([["md:show resets display, which would undo row 16", "md:row 16"]]);
+    expect(one(`<nav s="row 16 hide md:row 16">a</nav>`).diagnostics).toEqual([]);
+    expect(one(`<p s="hide md:show">a</p>`).diagnostics).toEqual([]);
+  });
+
+  test("usable in component recipes", () => {
+    const r = compile({ brand: { hue: 250 }, components: { shell: { base: { max: 1024, "pad-x": 16 } } } }, [
+      { path: "a.html", source: `<main s="shell">x</main>` },
+    ]);
+    expect(r.diagnostics).toEqual([]);
+    expect(r.css).toContain(".k-shell {\n  max-width: 64rem;");
+  });
+});
+
+describe("code, tables and scroll", () => {
+  test("code blocks scroll inside themselves; inline code is tinted; only when used", () => {
+    expect(one(`<p>x</p>`).css).not.toContain(":where(pre)");
+    const { css } = one(`<pre><code>long line</code></pre><p>Run <code>kerf</code></p>`);
+    expect(css).toContain(":where(pre) {\n  overflow-x: auto;\n  max-width: 100%;\n  padding: 1rem;\n  background-color: var(--k-surface-raised);");
+    expect(css).toContain(":where(:not(pre) > code) {\n  background-color: var(--k-surface-raised);");
+    expect(css).toContain(":where(code, kbd, samp, pre) {\n  font-family: var(--k-font-mono);");
+    expect(css).toMatch(/--k-font-mono: ui-monospace, SFMono-Regular/);
+  });
+
+  test("lists in a nav are menus", () => {
+    expect(one(`<nav><ul><li>a</li></ul></nav>`).css).toContain(":where(nav ul, nav ol) {\n  list-style: none;\n  padding: 0;\n  margin: 0;\n}");
+  });
+
+  test("tables get cell padding and row rules; scroll keeps a wide one inside the page", () => {
+    const { css, html } = one(`<div s="scroll"><table><tr><th>a</th><td>b</td></tr></table></div>`);
+    expect(html).toContain(`<div class="k-scroll">`);
+    expect(css).toContain(".k-scroll {\n  overflow-x: auto;\n  max-width: 100%;\n}");
+    expect(css).toContain(":where(table) {\n  border-collapse: collapse;\n  width: 100%;\n}");
+    expect(css).toContain("border-bottom: 1px solid var(--k-border);");
+  });
+});
+
+describe("fonts, side borders, sticky and links", () => {
+  test("brand.mono sets the monospace font for code and the mono utility", () => {
+    const r = one(`<h1 s="mono 2xl">x</h1><code>y</code>`, { brand: { hue: 250, mono: "JetBrains Mono" } });
+    expect(r.html).toContain(`class="k-mono k-text-2xl"`);
+    expect(r.css).toContain(".k-mono {\n  font-family: var(--k-font-mono);\n}");
+    expect(r.css).toContain("--k-font-mono: \"JetBrains Mono\", ui-monospace,");
+  });
+
+  test("border-t- and border-b- take a role, like border-; not by breakpoint", () => {
+    const r = one(`<header s="border-b-border">a</header><footer class="k-border-t-border">b</footer>`);
+    expect(r.diagnostics).toEqual([]);
+    expect(r.css).toContain(".k-border-t-border {\n  border-top: 1px solid var(--k-border);\n}");
+    expect(r.css).toContain(".k-border-b-border {\n  border-bottom: 1px solid var(--k-border);\n}");
+    expect(parseS("md:border-b-border", sys).problems[0]!.message).toMatch(/colours can't change by breakpoint/);
+    expect(parseS("border-b-bordr", sys).problems.map((p) => p.suggestion)).toEqual(["border"]);
+  });
+
+  test("sticky stays in view, and works inside a grid", () => {
+    const { css } = one(`<nav s="md:sticky">x</nav>`);
+    expect(css).toContain(".k-md-sticky {\n    position: sticky;\n    top: 0;\n    align-self: start;\n  }");
+  });
+
+  test("links: offset underline; nav links plain until hovered; the current page stands out", () => {
+    const { css } = one(`<p>x</p>`);
+    expect(css).toContain(":where(a[href]) {\n  text-decoration-thickness: 1px;\n  text-underline-offset: 0.2em;\n}");
+    expect(css).toContain(":where(nav a[href]) {\n  text-decoration: none;\n}");
+    expect(css).toContain(':where(nav a[aria-current="page"]) {\n  color: var(--k-text);\n  font-weight: 600;\n}');
+  });
+});
+
+describe("one-sided padding: pad-t and pad-b", () => {
+  test("pad the top or bottom only, after pad and pad-y so they override them", () => {
+    const r = one(`<section s="pad-y 48 pad-b 0 md:pad-t 64">x</section>`);
+    expect(r.diagnostics).toEqual([]);
+    expect(r.html).toContain(`class="k-pad-y-48 k-pad-b-0 k-md-pad-t-64"`);
+    expect(r.css).toContain(".k-pad-b-0 {\n  padding-block-end: 0;\n}");
+    expect(r.css).toContain("padding-block-start: 4rem;");
+    expect(r.css.indexOf(".k-pad-y-48")).toBeLessThan(r.css.indexOf(".k-pad-b-0"));
+    expect(parseS("pad-b 13", sys).problems[0]?.message).toBe("pad-b 13 — not in space scale");
+  });
+
+  test("count towards a component's tap target", () => {
+    const r = buildSystem({
+      brand: { hue: 250 },
+      components: { tab: { interactive: true, base: { "pad-y": 12, "pad-b": 0 } } },
+    });
+    expect(r.diagnostics.map((d) => d.message)).toContain("tab — tap target 36px tall, needs 44px");
+  });
+});
+
+describe("lists with a layout", () => {
+  test("lose their bullets and indent, at zero specificity", () => {
+    const r = one(`<ul s="row 8"><li>a</li></ul>\n<ol s="stack 8 md:grid 2 pad-x 16"><li>b</li></ol>\n<ul><li>c</li></ul>`);
+    expect(r.css).toContain(
+      ":where(ul, ol):where(.k-row-8, .k-stack-8, .k-md-grid-2) {\n  list-style: none;\n  padding-inline-start: 0;\n}",
+    );
+  });
+
+  test("no rule when no layout is used", () => {
+    expect(one(`<ul s="pad 16"><li>a</li></ul>`).css).not.toContain(":where(ul, ol):where(");
+  });
+});
