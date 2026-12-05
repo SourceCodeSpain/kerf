@@ -90,4 +90,9 @@ describe("tabs", () => {
     const r = compile(config, [{ path: "a.html", source: `<div s="md:tabs"></div>` }]);
     expect(r.diagnostics.map((d) => d.message)).toContain("md:tabs — tabs can't change by breakpoint");
   });
+
+  test("hidden hides an element with a layout, so only the open panel shows", () => {
+    const { css } = compile(config, [{ path: "a.html", source: `<section hidden s="stack 8">x</section>` }]);
+    expect(css).toContain(`[hidden]:not([hidden="until-found"]) {\n  display: none !important;\n}`);
+  });
 });

@@ -650,6 +650,9 @@ export function buildCss(usage: Usage, sys: System): string {
     rule(':root[data-theme="light"]', ["color-scheme: light"]),
     rule(':root[data-theme="dark"]', ["color-scheme: dark", ...dark]),
     rule(":where(*, ::before, ::after)", ["box-sizing: border-box"]),
+    // hidden hides, even on an element whose s= gives it a layout (stack,
+    // row, grid set display, which would otherwise win over the browser's).
+    rule('[hidden]:not([hidden="until-found"])', ["display: none !important"]),
     // Less motion when asked for (WCAG 2.3.3), in your own CSS too: animations
     // and transitions finish at once, scrolling jumps instead of gliding.
     `@media (prefers-reduced-motion: reduce) {\n${rule("*, ::before, ::after", [
