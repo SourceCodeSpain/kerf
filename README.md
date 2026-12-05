@@ -11,11 +11,11 @@ You describe the system once: a brand hue, a spacing scale, a type scale, colour
 </main>
 ```
 
-It checks the work as it goes. Off-scale values, WCAG contrast failures (against the background each element actually sits on, in light and dark mode), buttons below the tap-target size, form fields without labels, images without alt or without width and height, links in a sentence without an underline, links and buttons with no name and pages without `lang` are build errors (skipped heading levels are warnings), with the file, the line and a fix:
+It checks the work as it goes. Off-scale values, WCAG contrast failures (against the background each element actually sits on, in light and dark mode), buttons and other interactive components below the tap-target size, form fields without labels, images without alt or without width and height, links in a sentence without an underline, links and buttons with no name and pages without `lang` are build errors (skipped heading levels are warnings), with the file, the line and a fix:
 
 ```
 ✗ src/index.html:2  pad 13 — not in space scale → nearest: 12 or 16
-✗ src/index.html:4  fg:text on bg:accent — contrast 2.2:1, needs 4.5:1 → try fg:on-accent
+✗ src/index.html:4  fg:text on bg:accent — contrast 2.2:1, needs 4.5:1 → try on-accent
 ```
 
 ## Start
@@ -42,7 +42,7 @@ kerf build --live
 
 Or `brew install sourcecodespain/kerf/kerf` ([tap](https://github.com/SourceCodeSpain/homebrew-kerf)), or with Scoop: `scoop bucket add kerf https://github.com/SourceCodeSpain/scoop-kerf` then `scoop install kerf/kerf`.
 
-The install script puts it in `~/.kerf/bin`, which the script adds to your PATH; run it again to update. Set `KERF_VERSION=0.7.1` for a version, or download the archives from [GitHub releases](https://github.com/SourceCodeSpain/kerf/releases) (with `SHA256SUMS`). Binaries: Linux x64 and arm64 (glibc, and musl for Alpine, which needs `apk add libstdc++ libgcc`), macOS Apple Silicon and Intel, Windows x64. The Vite, Next.js and PostCSS plugins need the npm package.
+The install script puts it in `~/.kerf/bin`, which the script adds to your PATH; run it again to update. For a version: `curl -fsSL https://kerfcss.dev/install.sh | KERF_VERSION=0.7.2 sh`; or download the archives from [GitHub releases](https://github.com/SourceCodeSpain/kerf/releases) (with `SHA256SUMS`). Binaries: Linux x64 and arm64 (glibc, and musl for Alpine, which needs `apk add libstdc++ libgcc`), macOS Apple Silicon and Intel, Windows x64. The Vite, Next.js and PostCSS plugins need the npm package.
 
 With `--live`, pages served by your own server (PHP, Laravel, a static server) connect to Kerf on `localhost:35729` (`--port` to change it): when only CSS changed the stylesheets are swapped without a reload, when the markup changed the page reloads, and a failed build shows its errors in the page. The script tag is only added while `--live` runs, and removed when you stop it. Vite and Next.js have their own hot reload.
 
