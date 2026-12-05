@@ -188,7 +188,22 @@ export async function runProject(
   );
   const all = new Map([...partials, ...sources.map((s) => [rel(s.abs), { source: s.source, file: s.path }] as const)]);
   for (const s of sources) {
-    if (formatOf(s.abs) !== "html" || !hasIncludes(s.source)) continue;
+    if (!hasIncludes(s.source)) continue;
+    if (formatOf(s.abs) !== "html") {
+      // Kerf only puts .html pages together; anywhere else the tag would reach the browser as is.
+      const at = s.source.search(/<kerf-(include|layout)[\s>/]/i);
+      s.diagnostics = [
+        {
+          rule: "syntax",
+          severity: "warning",
+          file: s.path,
+          line: s.source.slice(0, at).split("\n").length,
+          message: "<kerf-include> and <kerf-layout> only work in .html files: here they're left as they are",
+          suggestion: "your template language's own include or layout",
+        },
+      ];
+      continue;
+    }
     const e = expandIncludes(rel(s.abs), s.path, s.source, { read: (p) => all.get(p) });
     Object.assign(s, { source: e.text, locate: e.locate, diagnostics: e.diagnostics });
   }

@@ -42,7 +42,7 @@ export default function kerfLoader(this: LoaderContext, source: string): void {
   session(root, options.config).then(
     async (s) => {
       this.addDependency(s.loaded.path);
-      if (!s.system) return done(new KerfError(formatDiagnostics(s.configDiagnostics)));
+      if (!s.system) return done(kerfError(formatDiagnostics(s.configDiagnostics)));
       let out: string;
       let diagnostics;
       if (css) {
@@ -56,21 +56,23 @@ export default function kerfLoader(this: LoaderContext, source: string): void {
         ({ html: out, diagnostics } = r);
       }
       const errors = diagnostics.filter((d) => d.severity === "error");
-      for (const d of diagnostics.filter((d) => d.severity !== "error")) this.emitWarning(new KerfError(formatDiagnostics([d])));
-      if (errors.length) return done(new KerfError(formatDiagnostics(errors)));
+      for (const d of diagnostics.filter((d) => d.severity !== "error")) this.emitWarning(kerfError(formatDiagnostics([d])));
+      if (errors.length) return done(kerfError(formatDiagnostics(errors)));
       done(null, out);
     },
-    (e: unknown) => done(e instanceof Error ? new KerfError(e.message) : new KerfError(String(e))),
+    (e: unknown) => done(e instanceof Error ? kerfError(e.message) : kerfError(String(e))),
   );
 }
 
 const inModules = (f: string) => /[\\/]node_modules[\\/]/.test(f);
 
-/** No stack: the message says where, and a stack into Kerf would bury it. */
-class KerfError extends Error {
-  constructor(message: string) {
-    super(`\n${message}`);
-    this.name = "Kerf";
-    this.stack = "";
-  }
+/**
+ * No stack: the message says where, and a stack into Kerf would bury it.
+ * A plain Error, not a subclass: webpack's cache can only store built-in errors.
+ */
+function kerfError(message: string): Error {
+  const e = new Error(`\n${message}`);
+  e.name = "Kerf";
+  e.stack = "";
+  return e;
 }

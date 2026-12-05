@@ -107,6 +107,24 @@ describe("kerf init", () => {
     expect(out.join("\n")).toContain("app/globals.css: @kerf;");
   });
 
+  test("in a Vite app: input is src, src/kerf-env.d.ts for TSX, the plugin as the next step", async () => {
+    await writeFile(join(cwd, "package.json"), `{ "type": "module", "devDependencies": { "vite": "8.0.0" } }`);
+    await writeFile(join(cwd, "tsconfig.json"), `{}`);
+    await mkdir(join(cwd, "src"));
+    expect(await kerf("init")).toBe(0);
+    const config = await read("kerf.config.js");
+    expect(config).toContain(`input: "src",`);
+    expect(config).not.toContain("outDir");
+    expect(await read("src/kerf-env.d.ts")).toBe(`/// <reference types="@kerfcss/kerf/jsx" />\n`);
+    expect(existsSync(join(cwd, "src/index.html"))).toBe(false);
+    expect(out.join("\n")).toContain(`import kerf from "@kerfcss/kerf/vite"`);
+  });
+
+  test("the next step names npx kerf build", async () => {
+    expect(await kerf("init")).toBe(0);
+    expect(out.at(-1)).toContain("npx kerf build");
+  });
+
   test("rejects a bad hue", async () => {
     expect(await kerf("init", "--hue", "400")).toBe(1);
     expect(existsSync(join(cwd, "kerf.config.js"))).toBe(false);
@@ -114,6 +132,12 @@ describe("kerf init", () => {
 });
 
 describe("kerf check / build", () => {
+  test("include tags outside .html are a warning, not silently copied", async () => {
+    await project(undefined, { "src/a.php": `<?php $x = 1; ?>\n<kerf-layout src="_l.html"><p>x</p></kerf-layout>` });
+    expect(await kerf("check")).toBe(0);
+    expect(out.concat(err).join("\n")).toMatch(/src\/a\.php:2 .*only work in \.html files/);
+  });
+
   const bad = `<div s="card">\n  <p s="pad 13">x</p>\n</div>\n`;
   const good = `<main s="stack 16">\n  <a s="button primary" href="#">Go</a>\n</main>\n`;
 

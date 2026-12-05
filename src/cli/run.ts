@@ -106,7 +106,7 @@ async function version(): Promise<string> {
   }
 }
 
-export const configTemplate = (hue: number, next?: { input: string }) => `import { defineConfig } from "@kerfcss/kerf";
+export const configTemplate = (hue: number, next?: { input: string }, vite = false) => `import { defineConfig } from "@kerfcss/kerf";
 
 export default defineConfig({
   // One hue generates the whole palette (OKLCH, steps 50–950) and a tinted neutral.
@@ -136,7 +136,10 @@ export default defineConfig({
   // },
 
 ${
-  next
+  vite
+    ? `  // Vite builds the site (the kerf() plugin in vite.config); "kerf check" reads src.
+  input: "src",`
+    : next
     ? `  // Next.js builds the site (withKerf in next.config); "kerf check" reads the components here.
   input: "${next.input}",`
     : `  // HTML and templates here are compiled (s= becomes class=); the rest is copied.
@@ -211,17 +214,18 @@ export const pageTemplate = `<!doctype html>
 </html>
 `;
 
-/** Whether the nearest package.json sets "type": "module". */
-/** A Next.js app: next in the nearest package.json's dependencies. */
-async function isNextProject(dir: string): Promise<boolean> {
+/** Which of these the project's package.json depends on: Next.js, else Vite. */
+async function projectKind(dir: string): Promise<"next" | "vite" | undefined> {
   try {
     const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8"));
-    return !!(pkg.dependencies?.next ?? pkg.devDependencies?.next);
+    const has = (name: string) => !!(pkg.dependencies?.[name] ?? pkg.devDependencies?.[name]);
+    return has("next") ? "next" : has("vite") ? "vite" : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 }
 
+/** Whether the nearest package.json sets "type": "module". */
 export async function isModuleProject(dir: string): Promise<boolean> {
   for (let d = dir; ; d = dirname(d)) {
     const pkg = join(d, "package.json");
@@ -252,9 +256,12 @@ async function init(args: Args, io: Io): Promise<number> {
   // a .js file makes Node warn on every run, so write .mjs there.
   const name = args.config ?? ((await isModuleProject(io.cwd)) ? "kerf.config.js" : "kerf.config.mjs");
   const path = join(io.cwd, name);
-  const next = await isNextProject(io.cwd);
+  // The standalone binary is on PATH; from npm it runs through npx.
+  const run = standalone ? "kerf" : "npx kerf";
+  const kind = await projectKind(io.cwd);
+  const next = kind === "next";
   const input = next ? (["src/app", "app", "src"].find((d) => existsSync(join(io.cwd, d))) ?? "app") : DEFAULTS.input;
-  await writeFile(path, configTemplate(hue, next ? { input } : undefined));
+  await writeFile(path, configTemplate(hue, next ? { input } : undefined, kind === "vite"));
   io.out(`${c.green("✓")} wrote ${display(io.cwd, path)}`);
 
   // Instructions for AI coding agents; an existing AGENTS.md is the project's own.
@@ -267,12 +274,24 @@ async function init(args: Args, io: Io): Promise<number> {
     io.out(c.dim(`AGENTS.md exists: add Kerf's section from https://kerfcss.dev/llms.txt if you use AI agents`));
   }
 
-  if (next) {
-    // TypeScript: the s attribute on every element.
-    if (existsSync(join(io.cwd, "tsconfig.json")) && !existsSync(join(io.cwd, "kerf-env.d.ts"))) {
-      await writeFile(join(io.cwd, "kerf-env.d.ts"), `/// <reference types="@kerfcss/kerf/jsx" />\n`);
-      io.out(`${c.green("✓")} wrote kerf-env.d.ts (the s attribute in TSX)`);
+  // TypeScript: the s attribute on every element in TSX. Vite's tsconfig
+  // includes only src, so the file goes there.
+  if (kind && existsSync(join(io.cwd, "tsconfig.json"))) {
+    const types = kind === "vite" && existsSync(join(io.cwd, "src")) ? "src/kerf-env.d.ts" : "kerf-env.d.ts";
+    if (!existsSync(join(io.cwd, types))) {
+      await writeFile(join(io.cwd, types), `/// <reference types="@kerfcss/kerf/jsx" />\n`);
+      io.out(`${c.green("✓")} wrote ${types} (the s attribute in TSX)`);
     }
+  }
+
+  if (kind === "vite") {
+    io.out(c.dim(`next:`));
+    io.out(c.dim(`  vite.config: import kerf from "@kerfcss/kerf/vite"; plugins: [kerf(), ...]`));
+    io.out(c.dim(`  then s="…" works in your components; check everything with: ${run} check`));
+    return 0;
+  }
+
+  if (next) {
     const css = ["src/app/globals.css", "app/globals.css"].find((f) => existsSync(join(io.cwd, f)));
     io.out(c.dim(`next:`));
     io.out(c.dim(`  next.config: import withKerf from "@kerfcss/kerf/next"; export default withKerf({ ... })`));
@@ -286,7 +305,7 @@ async function init(args: Args, io: Io): Promise<number> {
     await writeFile(join(src, "index.html"), pageTemplate);
     io.out(`${c.green("✓")} wrote ${DEFAULTS.input}/index.html`);
   }
-  io.out(c.dim(`next: kerf build`));
+  io.out(c.dim(`next: ${run} build (or ${run} build --live while you work)`));
   return 0;
 }
 

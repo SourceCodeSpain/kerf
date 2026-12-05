@@ -253,8 +253,12 @@ export function parseS(value: string, sys: System): Parsed {
         | undefined;
       // fg-text-muted: text colours are the role alone.
       const role = t.startsWith("fg-") && has(sys.theme.roles, t.slice(3)) ? t.slice(3) : undefined;
-      const near = role ?? closest(t, vocabulary(sys, prevComponent?.name));
-      problems.push({ message: `unknown "${where}${t}"`, suggestion: near && `${where}${near}` });
+      const css = noWord(t);
+      const near = role ?? (css ? undefined : closest(t, vocabulary(sys, prevComponent?.name)));
+      problems.push({
+        message: css ? `unknown "${where}${t}" — no Kerf word for this yet: write it in your own CSS (${css})` : `unknown "${where}${t}"`,
+        suggestion: near && `${where}${near}`,
+      });
       // "pdd 16": the number belongs to the typo, so don't report it as stray too.
       if (tokens[i + 1] !== undefined && isNumber(tokens[i + 1]!)) i++;
     }
@@ -360,6 +364,24 @@ export function parseClasses(value: string, sys: System, { partial = false } = {
     }
   }
   return { items, problems };
+}
+
+/**
+ * Words from other frameworks with no Kerf word: their CSS, so the message
+ * doesn't point at a lookalike (text-center isn't text-danger).
+ */
+function noWord(t: string): string | undefined {
+  const align = /^text-(left|center|right|justify|start|end)$/.exec(t);
+  if (align) return `text-align: ${align[1]}`;
+  const simple: Record<string, string> = {
+    uppercase: "text-transform: uppercase",
+    lowercase: "text-transform: lowercase",
+    capitalize: "text-transform: capitalize",
+    italic: "font-style: italic",
+    underline: "text-decoration: underline",
+    truncate: "overflow: hidden; text-overflow: ellipsis; white-space: nowrap",
+  };
+  return has(simple, t) ? simple[t] : undefined;
 }
 
 function closestClass(cls: string, sys: System): string | undefined {

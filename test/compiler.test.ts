@@ -148,6 +148,14 @@ describe("words that take no number or need a colour", () => {
     ]);
   });
 
+  test("words from other frameworks without a Kerf word name their CSS, not a lookalike", () => {
+    const d = one(`<p s="text-center italic">x</p>`).diagnostics;
+    expect(d.map((x) => [x.message, x.suggestion])).toEqual([
+      ['unknown "text-center" — no Kerf word for this yet: write it in your own CSS (text-align: center)', undefined],
+      ['unknown "italic" — no Kerf word for this yet: write it in your own CSS (font-style: italic)', undefined],
+    ]);
+  });
+
   test("a bare border role asks for border-<role>", () => {
     const d = one(`<div s="border">x</div>`).diagnostics;
     expect(d.map((x) => x.suggestion)).toEqual(["border-border"]);
