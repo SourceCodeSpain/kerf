@@ -44,7 +44,7 @@ Or `brew install sourcecodespain/kerf/kerf` ([tap](https://github.com/SourceCode
 
 The install script puts it in `~/.kerf/bin`, which the script adds to your PATH; run it again to update. For a version: `curl -fsSL https://kerfcss.dev/install.sh | KERF_VERSION=0.7.2 sh`; or download the archives from [GitHub releases](https://github.com/SourceCodeSpain/kerf/releases) (with `SHA256SUMS`). Binaries: Linux x64 and arm64 (glibc, and musl for Alpine, which needs `apk add libstdc++ libgcc`), macOS Apple Silicon and Intel, Windows x64. The Vite, Next.js and PostCSS plugins need the npm package.
 
-With `--live`, pages served by your own server (PHP, Laravel, a static server) connect to Kerf on `localhost:35729` (`--port` to change it): when only CSS changed the stylesheets are swapped without a reload, when the markup changed the page reloads, and a failed build shows its errors in the page. The script tag is only added while `--live` runs, and removed when you stop it. Vite and Next.js have their own hot reload.
+With `--live`, pages served by your own server (PHP, Laravel, a static server) connect to Kerf on `localhost:35729` (`--port` to change it): when only CSS changed (your `.css` or the config) the stylesheets are swapped without a reload, when the markup changed (`s=` included) the page reloads, and a failed build shows its errors in the page. The script tag is only added while `--live` runs, and removed when you stop it. Vite and Next.js have their own hot reload.
 
 `kerf init` also writes an `AGENTS.md`, so AI coding agents write `s=` and run the checks.
 
@@ -71,7 +71,7 @@ export default withKerf({ /* your Next config */ });
 @kerf;
 ```
 
-`s=` works in server and client components (`.jsx` and `.tsx`, and `.js` or `.mjs` files that use `s=` in JSX; other JavaScript is left alone), errors stop the build and show in the dev overlay, and `kerf-env.d.ts` (from `kerf init`) types the `s` attribute in TSX. Other tools that run PostCSS can use `@kerfcss/kerf/postcss` with the same `@kerf;`.
+`s=` works in server and client components (`.jsx` and `.tsx`, and `.js` or `.mjs` files that use `s=` in JSX; other JavaScript is left alone), errors stop the build and show in the dev overlay, and `kerf-env.d.ts` (from `kerf init`) types the `s` attribute in TSX. With Vite and TypeScript, `kerf init` writes `src/kerf-env.d.ts` the same way; elsewhere, add `/// <reference types="@kerfcss/kerf/jsx" />` to a `.d.ts` file. webpack without Next can use `@kerfcss/kerf/loader` as a `pre` loader, and other tools that run PostCSS `@kerfcss/kerf/postcss` with the same `@kerf;` (it reports CSS problems only: run `npx kerf check` for the markup). From JavaScript, `compile()` from `@kerfcss/kerf` compiles and checks strings ([API](https://kerfcss.dev/docs/tools/#api)).
 
 Your own CSS can use the same scales (`var(--k-space-16)`, `var(--k-text-lg)`, `var(--k-text-muted)`), and `.css` files in your project are checked: off-scale spacing, font sizes and raw colours are warnings, with the variable to use.
 
