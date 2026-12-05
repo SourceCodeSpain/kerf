@@ -418,7 +418,7 @@ export function compileHtml(
         severity: "error",
         ...where(line),
         message: "no-underline on a link in a sentence: colour alone doesn't mark it as a link (WCAG 1.4.1)",
-        suggestion: "keep the underline; no-underline is for links that stand on their own, like cards",
+        suggestion: "removing no-underline; it's for links that stand on their own, like cards",
       });
     }
 

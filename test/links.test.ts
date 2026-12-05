@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { compile, type KerfConfig } from "../src/index.js";
+import { compile, formatDiagnostics, type KerfConfig } from "../src/index.js";
 
 const config: KerfConfig = { brand: { hue: 250 } };
 const one = (source: string) => {
@@ -23,6 +23,9 @@ describe("no-underline", () => {
       [2, "links", "error", IN_TEXT],
     ]);
     expect(r.ok).toBe(false);
+    expect(formatDiagnostics(r.diagnostics).split("\n")[0]).toBe(
+      `✗ page.html:1  ${IN_TEXT} → try removing no-underline; it's for links that stand on their own, like cards`,
+    );
   });
 
   test("the word works on any element; only links in text are checked", () => {
