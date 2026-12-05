@@ -22,10 +22,26 @@ npm run build       # dist/, what npm publishes
 - Error messages say what is wrong and how to fix it, in plain words: `pad 13 — not in space scale → nearest: 12 or 16`.
 - Keep the generated CSS minimal: nothing is emitted unless a page uses it.
 
+## Pull requests
+
+Start the title with what kind of change it is, a colon and a space:
+
+| Type | For | Example |
+|---|---|---|
+| `feat` | something new | `feat: warn when a table has no caption` |
+| `fix` | something that doesn't work as documented | `fix: pad-x 13 suggests 12 or 16` |
+| `docs` | the README, comments or messages only | `docs: explain the space scale` |
+| `hotfix` | something broken in the latest release that can't wait for the next one | `hotfix: kerf build crashes on an empty file` |
+| `chore` | tooling, CI and dependencies | `chore: test on Node 26` |
+
+A scope is fine too: `feat(lsp): …`. A check labels the pull request from the title, and fails with an explanation if the type is missing; edit the title and it runs again. Pull requests are squash-merged, so the title becomes the commit message on `main`, and the release notes are grouped by type.
+
+Kerf releases at most once a day, so people aren't asked to update every few hours. Finished work goes out in the next release; `hotfix` is the exception, for a release that is broken.
+
 By contributing you agree that your work is released under the MIT licence.
 
 ## Releases (maintainers)
 
-1. Bump `version` in package.json on `main` and push.
+1. Bump `version` in package.json on `main` and push. Within 24 hours of the last release the release workflow stops unless that commit's message starts with "Hotfix".
 2. Tag that commit `v<version>` and push the tag.
 3. Approve the `npm` deployment in the Actions run. The release workflow checks the tag is on `main` and matches package.json, runs typecheck, tests and build, and publishes with npm trusted publishing (no tokens).

@@ -1,0 +1,15 @@
+# Groups GitHub's generated release notes by the label the PR title check adds.
+changelog:
+  exclude:
+    labels: [chore]
+  categories:
+    - title: Fixes that couldn't wait
+      labels: [hotfix]
+    - title: New
+      labels: [enhancement]
+    - title: Fixes
+      labels: [bug]
+    - title: Docs
+      labels: [documentation]
+    - title: Other changes
+      labels: ["*"]
