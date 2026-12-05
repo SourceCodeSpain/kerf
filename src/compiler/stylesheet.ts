@@ -32,7 +32,7 @@ interface Declaration {
 }
 
 /** Declarations with their line, comments blanked out (newlines kept). */
-function declarations(source: string): { decls: Declaration[]; ignored: Set<number> } {
+function declarations(source: string): { decls: Declaration[]; ignored: Set<number>; text: string } {
   const ignored = new Set<number>();
   const lineAt = (i: number) => source.slice(0, i).split("\n").length;
   const text = source.replace(/\/\*[\s\S]*?\*\//g, (c, i: number) => {
@@ -51,7 +51,7 @@ function declarations(source: string): { decls: Declaration[]; ignored: Set<numb
   for (const m of text.matchAll(re)) {
     decls.push({ prop: m[1]!.toLowerCase(), value: m[2]!.replace(/\s*!important$/i, ""), line: lineAt(m.index!) });
   }
-  return { decls, ignored };
+  return { decls, ignored, text };
 }
 
 /** Top-level space-separated parts of a value: "1px solid rgb(0 0 0)" -> 3 parts. */
@@ -126,9 +126,59 @@ const isRawColour = (p: string) => /^#[0-9a-f]{3,8}$/i.test(p) || COLOUR_FN.test
 const px = (m: RegExpExecArray) => Number(m[2]) * (m[3]!.toLowerCase() === "rem" ? 16 : 1);
 const fmt = (n: number) => String(Math.round(n * 100) / 100);
 
+/**
+ * Rules whose selector reaches focus (:focus, :focus-visible, :focus-within)
+ * or the controls themselves (a, button, input, *…) and that take the
+ * outline away. Fine when something else shows focus: a box-shadow or border
+ * in the same rule, or an outline set in a :focus-visible rule anywhere in
+ * the file.
+ */
+const FOCUSABLE = /(^|[\s>+~,(])(\*|a|button|input|select|textarea|summary|\[tabindex[^\]]*\])(?=$|[\s>+~,.:#[)])/i;
+const NO_OUTLINE = /^(outline:\s*(none|0(px)?)(\s|$)|outline-style:\s*none$|outline-width:\s*0(px)?$)/i;
+
+function focusRings(text: string, source: string, ignored: Set<number>): Array<{ line: number; selector: string; decl: string }> {
+  const lineAt = (i: number) => source.slice(0, i).split("\n").length;
+  const blocks = [...text.matchAll(/([^{}]*)\{([^{}]*)\}/g)].map((m) => ({
+    selector: m[1]!.replace(/^[\s\S]*;/, "").trim(),
+    body: m[2]!,
+    index: m.index! + m[1]!.length,
+  }));
+  const decls = (body: string) => body.split(";").map((d) => d.trim().replace(/\s*!important$/i, "").replace(/\s+/g, " ")).filter(Boolean);
+  const ringSomewhere = blocks.some(
+    (b) => /:focus-visible/.test(b.selector) && decls(b.body).some((d) => (/^outline(-style|-width)?:/i.test(d) && !NO_OUTLINE.test(d)) || /^box-shadow:\s*(?!none)/i.test(d)),
+  );
+  const out: Array<{ line: number; selector: string; decl: string }> = [];
+  for (const b of blocks) {
+    if (b.selector.startsWith("@")) continue;
+    const reaches = /:focus/.test(b.selector) || FOCUSABLE.test(b.selector);
+    if (!reaches) continue;
+    const ds = decls(b.body);
+    const removed = ds.find((d) => NO_OUTLINE.test(d));
+    if (!removed) continue;
+    const replaced = ds.some((d) => /^(box-shadow:\s*(?!none)|border(-[a-z-]+)?:|text-decoration:\s*underline|background(-color)?:)/i.test(d));
+    // Removed only where focus isn't shown anyway (:focus:not(:focus-visible)).
+    const mouseOnly = /:not\(:focus-visible\)/.test(b.selector);
+    if (replaced || mouseOnly || (ringSomewhere && !/:focus-visible/.test(b.selector))) continue;
+    const line = lineAt(b.index + b.body.search(/outline/i));
+    if (ignored.has(line)) continue;
+    out.push({ line, selector: b.selector.replace(/\s+/g, " "), decl: removed });
+  }
+  return out;
+}
+
 export function checkStylesheet(source: string, file: string, sys: System, severity: Diagnostic["severity"] = "warning"): Diagnostic[] {
-  const { decls, ignored } = declarations(source);
+  const { decls, ignored, text } = declarations(source);
   const out: Diagnostic[] = [];
+  for (const f of focusRings(text, source, ignored)) {
+    out.push({
+      rule: "focus",
+      severity: "error",
+      file,
+      line: f.line,
+      message: `${f.decl} on ${f.selector} with nothing in its place: keyboard users can't see where they are`,
+      suggestion: `deleting it (Kerf draws a focus ring), or a :focus-visible rule with an outline`,
+    });
+  }
   const report = (d: Declaration, message: string, suggestion?: string) =>
     out.push({ rule: "css", severity, file, line: d.line, message: `${d.prop}: ${d.value} — ${message}`, suggestion });
 

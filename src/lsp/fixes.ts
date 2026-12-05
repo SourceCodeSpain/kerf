@@ -62,6 +62,40 @@ function findIn(line: string, literal: string | RegExp): { start: number; end: n
   return undefined;
 }
 
+/**
+ * Fixes that are an attribute, not s= words:
+ *   for="emial" — no element has id…   → for="email"
+ *   tabindex="2" moves it ahead…        → tabindex="0"
+ *   user-scalable=no stops…             → content="width=device-width, initial-scale=1"
+ *   <input type="email"> has no autocomplete → add autocomplete="email" to the tag
+ */
+function attributeFix(line: string, d: Pick<Diagnostic, "message" | "suggestion">): Located | undefined {
+  const to = d.suggestion && /^([a-zA-Z-]+)="([^"]*)"/.exec(d.suggestion);
+  if (!to) return undefined;
+  const name = to[1]!;
+  const text = to[0];
+  // The attribute is on the line already: change its value.
+  const own = /^([a-zA-Z-]+)="([^"]*)"/.exec(d.message);
+  const zoom = /^(user-scalable|maximum-scale)=/.test(d.message) && name === "content";
+  if ((own && own[1]!.toLowerCase() === name.toLowerCase()) || zoom) {
+    const re = own && !zoom ? new RegExp(`(?<![\\w-])${escape(own[1]!)}\\s*=\\s*"${escape(own[2]!)}"`, "i") : new RegExp(`(?<![\\w-])${escape(name)}\\s*=\\s*"[^"]*"`, "i");
+    const m = re.exec(line);
+    if (!m) return undefined;
+    const at = { start: m.index, end: m.index + m[0].length };
+    return { ...at, fixes: [{ title: `Change to ${text}`, ...at, text }] };
+  }
+  // A missing attribute: added after the tag's name.
+  const tag = /^<([a-z][a-z0-9-]*)[ >]/.exec(d.message);
+  if (tag && / has no autocomplete/.test(d.message)) {
+    const m = new RegExp(`<${tag[1]}(?![\\w-])`, "i").exec(line);
+    if (!m) return undefined;
+    const close = line.indexOf(">", m.index);
+    const end = m.index + m[0].length;
+    return { start: m.index, end: close === -1 ? line.length : close + 1, fixes: [{ title: `Add ${text}`, start: end, end, text: ` ${text}` }] };
+  }
+  return undefined;
+}
+
 const change = (at: { start: number; end: number }, text: string): Fix => ({ title: `Change to ${text}`, ...at, text });
 const add = (s: SValue, word: string): Fix => {
   const end = s.start + s.value.trimEnd().length;
@@ -69,6 +103,8 @@ const add = (s: SValue, word: string): Fix => {
 };
 
 export function locate(line: string, d: Pick<Diagnostic, "message" | "suggestion">): Located {
+  const attrs = attributeFix(line, d);
+  if (attrs) return attrs;
   const q = quoted(d.message);
   const at = q && findIn(line, q.literal);
   if (q && at) return { ...at, fixes: replacements(q.literal, q.prop, d.suggestion).map((r) => change(at, r)) };

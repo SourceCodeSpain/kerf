@@ -11,7 +11,7 @@ You describe the system once: a brand hue, a spacing scale, a type scale, colour
 </main>
 ```
 
-It checks the work as it goes. Off-scale values, WCAG contrast failures (against the background each element actually sits on, in light and dark mode), buttons and other interactive components below the tap-target size, form fields without labels, images without alt or without width and height, links in a sentence without an underline, links and buttons with no name and pages without `lang` are build errors (skipped heading levels are warnings), with the file, the line and a fix:
+It checks the work as it goes. Off-scale values, WCAG contrast failures (against the background each element actually sits on, in light and dark mode), buttons and other interactive components below the tap-target size, form fields without labels, images without alt or without width and height, links in a sentence without an underline, links and buttons with no name, pages without `lang`, a `for` or `aria-labelledby` pointing at an id that isn't there, duplicate ids, blocked zoom, `tabindex` above 0, a control inside another, an `<iframe>` without a title and `outline: none` with no focus ring in its place are build errors (skipped heading levels, personal fields without `autocomplete`, vague link text like "Read more", videos without captions and tables without header cells are warnings), with the file, the line and a fix:
 
 ```
 ✗ src/index.html:2  pad 13 — not in space scale → nearest: 12 or 16

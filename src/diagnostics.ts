@@ -1,4 +1,4 @@
-export type Rule = "contrast" | "tap-target" | "color-ref" | "config" | "syntax" | "forms" | "names" | "headings" | "lang" | "media" | "links" | "menus" | "dialogs" | "css";
+export type Rule = "contrast" | "tap-target" | "color-ref" | "config" | "syntax" | "forms" | "names" | "headings" | "lang" | "media" | "links" | "menus" | "dialogs" | "css" | "ids" | "zoom" | "focus" | "keyboard" | "tables";
 
 export interface Diagnostic {
   rule: Rule;

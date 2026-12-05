@@ -32,7 +32,7 @@ describe("dialog", () => {
     expect(one(`<dialog aria-label="Help"><p>Hi</p></dialog>`).found).toEqual([
       [1, "dialogs", "warning", "<dialog> has no close button: Escape works, but touch and mouse users need one"],
     ]);
-    expect(one(`<dialog aria-label="Help"><button command="close" commandfor="d">Close</button></dialog>`).found).toEqual([]);
+    expect(one(`<dialog id="d" aria-label="Help"><button command="close" commandfor="d">Close</button></dialog>`).found).toEqual([]);
     expect(one(`<dialog aria-label="Help"><form><button formmethod="dialog">OK</button></form></dialog>`).found).toEqual([]);
   });
 

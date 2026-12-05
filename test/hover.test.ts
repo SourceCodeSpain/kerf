@@ -85,7 +85,7 @@ describe("hover contrast", () => {
     const fix = "a lighter hover background on the parent, e.g. hover:bg-surface-raised";
     const r = one(
       [
-        `<table><tr s="hover:bg-accent hover:on-accent">`,
+        `<table role="presentation"><tr s="hover:bg-accent hover:on-accent">`,
         `<td><a href="/x">Link</a></td>`,
         `<td s="text-muted">Muted</td>`,
         `<td s="bg-surface text-muted">Own background</td>`,

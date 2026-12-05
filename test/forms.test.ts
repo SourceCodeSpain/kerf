@@ -12,7 +12,7 @@ describe("labels", () => {
     const r = one(
       [
         `<label>Name <input name="n"></label>`,
-        `<label for="e">Email</label><input id="e" type="email">`,
+        `<label for="e">Email</label><input id="e" type="email" autocomplete="email">`,
         `<input id="late"><label for="late">After the field</label>`,
         `<input aria-label="Search" type="search">`,
         `<span id="l">Notes</span><textarea aria-labelledby="l"></textarea>`,
@@ -25,7 +25,7 @@ describe("labels", () => {
   });
 
   test("a field without one is an error; a placeholder doesn't count", () => {
-    const r = one(`<form>\n<input type="email" placeholder="Email">\n<select id="c"></select>\n<label for="other">x</label><textarea></textarea>\n</form>`);
+    const r = one(`<form>\n<input type="email" placeholder="Email" autocomplete="email">\n<select id="c"></select>\n<label for="other">x</label><input id="other"><textarea></textarea>\n</form>`);
     expect(r.diagnostics.map((d) => [d.line, d.rule, d.message, d.suggestion])).toEqual([
       [2, "forms", `<input type="email"> has no label (a placeholder isn't a label: it disappears as you type)`, "<label> around it, or an id and <label for>"],
       [3, "forms", "<select> has no label", `<label for="c">…</label>`],

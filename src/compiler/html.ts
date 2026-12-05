@@ -1,6 +1,6 @@
 import { parse, parseFragment, type DefaultTreeAdapterMap } from "parse5";
 import { checkPair } from "../check/index.js";
-import { has } from "../util.js";
+import { closest, has } from "../util.js";
 import type { Diagnostic } from "../diagnostics.js";
 import { useAtom, type Usage } from "./css.js";
 import { BRACE_ATTRS, maskTemplate, type Format } from "./formats.js";
@@ -44,6 +44,63 @@ function isField(el: Element): boolean {
   if (el.tagName !== "input") return false;
   const type = el.attrs.find((a) => a.name === "type")?.value.toLowerCase();
   return !type || !NOT_FIELDS.has(type);
+}
+
+/** <input type="email">, or <select>, as a field is named in messages. */
+function describeField(el: Element): string {
+  const type = el.attrs.find((a) => a.name === "type")?.value;
+  return el.tagName === "input" && type ? `<input type="${type}">` : `<${el.tagName}>`;
+}
+
+/**
+ * Field names that ask for the person's own details, and the autocomplete
+ * token for each (https://html.spec.whatwg.org/#autofill-field). Matched
+ * against name and id, as written: "email", "first_name", "postcode".
+ */
+const AUTOCOMPLETE: Array<[RegExp, string]> = [
+  [/^(full[-_ ]?)?name$|^your[-_ ]?name$/, "name"],
+  [/^(first|given|fore)[-_ ]?name$|^fname$/, "given-name"],
+  [/^(last|family|sur)[-_ ]?name$|^lname$|^surname$/, "family-name"],
+  [/^e?-?mail([-_ ]?address)?$/, "email"],
+  [/^(tel|phone|telephone|mobile)([-_ ]?(number|no))?$/, "tel"],
+  [/^(street[-_ ]?)?address([-_ ]?(line)?[-_ ]?1)?$/, "address-line1"],
+  [/^address[-_ ]?(line)?[-_ ]?2$/, "address-line2"],
+  [/^(city|town)$/, "address-level2"],
+  [/^(post(al)?[-_ ]?code|postcode|zip([-_ ]?code)?)$/, "postal-code"],
+  [/^country$/, "country-name"],
+  [/^(company|organi[sz]ation)([-_ ]?name)?$/, "organization"],
+  [/^(user[-_ ]?name|login)$/, "username"],
+];
+
+/** The autocomplete token a field asks for, from its type or its name and id. */
+function autocompleteFor(el: Element): string | undefined {
+  if (el.tagName !== "input") return undefined;
+  const get = (n: string) => el.attrs.find((a) => a.name === n)?.value.trim().toLowerCase() ?? "";
+  const type = get("type") || "text";
+  if (type === "email") return "email";
+  if (type === "tel") return "tel";
+  if (type === "password") return /new|confirm|repeat|register|signup/.test(`${get("name")} ${get("id")}`) ? "new-password" : "current-password";
+  if (type !== "text") return undefined;
+  for (const key of [get("name"), get("id")]) {
+    const hit = key && AUTOCOMPLETE.find(([re]) => re.test(key));
+    if (hit) return hit[1];
+  }
+  return undefined;
+}
+
+/** Link text that says nothing on its own, in a screen reader's list of links. */
+const VAGUE_LINKS = new Set([
+  "click here", "here", "click", "read more", "more", "learn more", "continue reading", "details",
+  "more details", "this link", "see more", "view more", "find out more", "more info",
+]);
+
+/** Elements that take clicks and focus of their own. */
+function interactive(el: Element): boolean {
+  const has = (n: string) => el.attrs.some((a) => a.name === n);
+  if (el.tagName === "a") return has("href");
+  if (["button", "select", "textarea", "iframe", "summary"].includes(el.tagName)) return true;
+  if (el.tagName === "input") return el.attrs.find((a) => a.name === "type")?.value.toLowerCase() !== "hidden";
+  return (el.tagName === "audio" || el.tagName === "video") && has("controls");
 }
 
 /** Void elements never have children, written with "/>" or not. */
@@ -196,6 +253,18 @@ export function compileHtml(
   /** Every field needs a name a screen reader can announce. */
   const checkFields = () => {
     for (const { el, at, inLabel, unknown } of fields) {
+      // Fields for the person's own details say which detail they are, so
+      // browsers, phones and password managers can fill them in (WCAG 1.3.5).
+      const token = !unknown && !attr(el, "autocomplete") && autocompleteFor(el);
+      if (token) {
+        diagnostics.push({
+          rule: "forms",
+          severity: "warning",
+          ...where(at),
+          message: `${describeField(el)} has no autocomplete: browsers can't fill it in`,
+          suggestion: `autocomplete="${token}"`,
+        });
+      }
       const named =
         inLabel ||
         ["aria-label", "aria-labelledby", "title"].some((n) => {
@@ -218,8 +287,7 @@ export function compileHtml(
         }
         continue;
       }
-      const type = attr(el, "type")?.value;
-      const what = el.tagName === "input" && type ? `<input type="${type}">` : `<${el.tagName}>`;
+      const what = describeField(el);
       const placeholder = attr(el, "placeholder") ? " (a placeholder isn't a label: it disappears as you type)" : "";
       diagnostics.push({
         rule: "forms",
@@ -604,9 +672,31 @@ export function compileHtml(
   };
 
   /** Images, links and buttons need names; pages need a lang; headings shouldn't skip levels. */
+  /** The text a screen reader reads for a link: aria-label, or its text and images' alt; undefined when Kerf can't know. */
+  const spoken = (el: Element): string | undefined => {
+    const label = attr(el, "aria-label");
+    if (label) return isCodeAttr(el, label) ? undefined : label.value;
+    if (attr(el, "aria-labelledby") || opaque(el)) return undefined;
+    let out = "";
+    const add = (n: Node): boolean => {
+      if (n.nodeName === "#text") {
+        out += (n as DefaultTreeAdapterMap["textNode"]).value;
+        return true;
+      }
+      if (!isElement(n) || hidden(n)) return true;
+      if (opaque(n)) return false;
+      if (n.tagName === "img") out += ` ${attr(n, "alt")?.value ?? ""} `;
+      return n.childNodes.every(add);
+    };
+    if (!el.childNodes.every(add)) return undefined;
+    const loc = el.sourceCodeLocation;
+    if (loc && isCode(loc.startOffset, loc.endOffset)) return undefined;
+    return out.replace(/\s+/g, " ").trim();
+  };
+
   const checkNames = () => {
     let level = isDocument ? 0 : -1;
-    const walk = (node: Node) => {
+    const walk = (node: Node, inside?: Element) => {
       if (isElement(node) && !opaque(node)) {
         const el = node;
         const at = el.sourceCodeLocation?.startTag ?? el.sourceCodeLocation;
@@ -615,6 +705,65 @@ export function compileHtml(
         const decorative = hidden(el) || ["presentation", "none"].includes(attr(el, "role")?.value ?? "");
         const fail = (rule: Diagnostic["rule"], message: string, suggestion: string, severity: Diagnostic["severity"] = "error") =>
           diagnostics.push({ rule, severity, ...where(at), message, suggestion });
+
+        // A button in a link (or a link in a button): which one a click or
+        // Enter means is up to the browser, and screen readers announce one.
+        if (inside && interactive(el)) {
+          const what = (e: Element) => (e.tagName === "a" ? "a link" : `a <${e.tagName}>`);
+          fail("keyboard", `${what(el)} inside ${what(inside)}: one control can't hold another`, `the ${el.tagName === "a" ? "link" : el.tagName} next to the ${inside.tagName === "a" ? "link" : inside.tagName}, not inside it`);
+        }
+        // tabindex="1" and up jump the queue: the keyboard visits them first,
+        // whatever their place on the page.
+        const tabindex = attr(el, "tabindex");
+        if (tabindex && !isCodeAttr(el, tabindex) && Number(tabindex.value) > 0) {
+          fail("keyboard", `tabindex="${tabindex.value}" moves it ahead of everything else in keyboard order`, `tabindex="0", and move it in the page to change the order`);
+        }
+        if (tag === "meta" && attr(el, "name")?.value.toLowerCase() === "viewport") {
+          const content = attr(el, "content")?.value.toLowerCase() ?? "";
+          const noScale = /user-scalable\s*=\s*(no|0)\b/.test(content);
+          const max = /maximum-scale\s*=\s*([\d.]+)/.exec(content);
+          if (noScale || (max && Number(max[1]) < 2)) {
+            const fixed = content
+              .split(",")
+              .map((p) => p.trim())
+              .filter((p) => p && !/^(user-scalable|maximum-scale)\s*=/.test(p))
+              .join(", ");
+            fail("zoom", `${noScale ? "user-scalable=no" : `maximum-scale=${max![1]}`} stops people zooming in to read`, `content="${fixed || "width=device-width, initial-scale=1"}"`);
+          }
+        }
+        if (tag === "iframe" && !hidden(el) && !named(el)) {
+          fail("names", "<iframe> has no title: a screen reader announces it as just a frame", `title="what it shows", e.g. title="Map of the office"`);
+        }
+        // A video with controls is one people watch; with no captions, those
+        // who can't hear it miss what's said. Muted background loops are skipped.
+        if (tag === "video" && attr(el, "controls") && !hidden(el)) {
+          const captions = el.childNodes.some((k) => isElement(k) && k.tagName === "track" && ["captions", "subtitles"].includes(attr(k, "kind")?.value.toLowerCase() ?? ""));
+          if (!captions) {
+            fail("media", "<video> has no captions: people who can't hear it miss what's said", `<track kind="captions" src="….vtt" srclang="en">, or ignore this if nobody speaks in it`, "warning");
+          }
+        }
+        if (tag === "a" && attr(el, "href") && !hidden(el)) {
+          const text = spoken(el);
+          const bare = text?.toLowerCase().replace(/[\s.…:!?»›→>]+$/u, "").trim();
+          if (bare && VAGUE_LINKS.has(bare)) {
+            fail("links", `link text "${text}" says nothing on its own: screen reader users often move from link to link`, `words that say where it goes, or ${text}<span class="k-visually-hidden"> about …</span>`, "warning");
+          }
+        }
+        if (tag === "table" && !decorative) {
+          const cells: Element[] = [];
+          const collect = (n: Node) => {
+            if (!isElement(n) || n.tagName === "table") return;
+            if (n.tagName === "th" || n.tagName === "td") cells.push(n);
+            n.childNodes.forEach(collect);
+          };
+          el.childNodes.forEach(collect);
+          const unknown = el.childNodes.some(function code(n: Node): boolean {
+            return isElement(n) && (opaque(n) || n.childNodes.some(code));
+          });
+          if (cells.length && !unknown && !cells.some((c) => c.tagName === "th")) {
+            fail("tables", "<table> has no header cells: a screen reader can't say which column a value is in", `<th> for the header row (in a <thead>), or role="presentation" if it's only layout`, "warning");
+          }
+        }
         if ((tag === "img" || (tag === "input" && type === "image")) && !decorative && !attr(el, "alt") && !named(el)) {
           fail("names", `<${tag === "img" ? "img" : 'input type="image"'}> has no alt`, `alt="what it shows", or alt="" if it's decoration`);
         } else if (tag === "a" && attr(el, "href") && !hidden(el) && !named(el)) {
@@ -662,15 +811,88 @@ export function compileHtml(
       }
       if (isElement(node) && opaque(node)) return;
       const kids = node.nodeName === "template" && "content" in node ? (node as DefaultTreeAdapterMap["template"]).content.childNodes : "childNodes" in node ? node.childNodes : [];
-      kids.forEach(walk);
+      // A label's field and a <details>' summary are meant to be inside them.
+      const holder = isElement(node) && ["a", "button"].includes(node.tagName) && interactive(node) ? node : inside;
+      kids.forEach((k) => walk(k, holder));
     };
     walk(root as Node);
+  };
+
+  /**
+   * ids are unique, and what points at one (label for, aria-labelledby,
+   * popovertarget…) points at one that exists. In a whole page that's
+   * certain; in a partial or component the id may be elsewhere, so a
+   * missing one is a warning.
+   */
+  const checkIds = () => {
+    const ids = new Map<string, Loc[]>();
+    const refs: Array<{ name: string; id: string; at: Loc }> = [];
+    let dynamic = false;
+    let unknown = false;
+    const REFS = ["for", "htmlfor", "aria-labelledby", "aria-describedby", "aria-controls", "aria-owns", "aria-activedescendant", "aria-errormessage", "aria-details", "popovertarget", "commandfor", "list", "form"];
+    const walk = (node: Node) => {
+      if (!isElement(node)) {
+        if ("childNodes" in node) node.childNodes.forEach(walk);
+        return;
+      }
+      // A <template>'s ids are copied each time it's used.
+      if (node.tagName === "template") return;
+      if (opaque(node)) unknown = true;
+      if (node.attrs.some((a) => a.name.startsWith("_"))) dynamic = true;
+      const loc = node.sourceCodeLocation;
+      const id = attr(node, "id");
+      if (id) {
+        if (isCodeAttr(node, id) || !id.value.trim()) dynamic = true;
+        else {
+          const at = loc?.attrs?.[id.name] ?? loc?.startTag ?? loc;
+          ids.set(id.value, [...(ids.get(id.value) ?? []), at as Loc]);
+        }
+      }
+      for (const name of REFS) {
+        const a = attr(node, name);
+        if (!a || isCodeAttr(node, a)) continue;
+        // for and form on these mean something else.
+        if (name === "for" && node.tagName !== "label" && node.tagName !== "output") continue;
+        if (name === "form" && !["button", "input", "select", "textarea", "fieldset", "output", "object"].includes(node.tagName)) continue;
+        if (name === "list" && node.tagName !== "input") continue;
+        const at = (loc?.attrs?.[a.name] ?? loc?.startTag ?? loc) as Loc;
+        for (const target of a.value.split(/\s+/).filter(Boolean)) refs.push({ name: a.name === "htmlfor" ? "htmlFor" : a.name, id: target, at });
+      }
+      node.childNodes.forEach(walk);
+    };
+    walk(root as Node);
+
+    for (const [id, places] of ids) {
+      if (places.length < 2) continue;
+      const lines = [...new Set(places.map((p) => where(p).line).filter(Boolean))];
+      diagnostics.push({
+        rule: "ids",
+        // In a template, the two may be in different branches of an if.
+        severity: format === "html" ? "error" : "warning",
+        ...where(places[1]!),
+        message: `id="${id}" is used ${places.length} times${lines.length > 1 ? ` (lines ${lines.join(", ")})` : ""}: labels and aria find only the first`,
+        suggestion: `a different id for each`,
+      });
+    }
+    if (dynamic) return;
+    for (const r of refs) {
+      if (ids.has(r.id)) continue;
+      const near = closest(r.id, ids.keys());
+      diagnostics.push({
+        rule: "ids",
+        severity: isDocument && !unknown ? "error" : "warning",
+        ...where(r.at),
+        message: `${r.name}="${r.id}" — no element has id="${r.id}"${isDocument && !unknown ? "" : " in this file"}`,
+        suggestion: near ? `${r.name}="${near}"` : `id="${r.id}" on the element it means`,
+      });
+    }
   };
 
   visit(root as Node, start);
   checkFields();
   checkNames();
   checkMenus();
+  checkIds();
 
   // k- classes written in template code (a PHP variable, a JSX condition, a
   // Vue :class): checked and included in the CSS, without the contrast check,

@@ -131,6 +131,27 @@ describe("locating a diagnostic on its line", () => {
     expect([kw.slice(b.start, b.end), b.fixes.map((f) => f.text)]).toEqual(["align top", ["align start"]]);
   });
 
+  test("attribute fixes: a wrong id, tabindex, zoom and autocomplete", () => {
+    const apply = (line: string, message: string, suggestion: string) => {
+      const r = locate(line, { message, suggestion });
+      return [line.slice(r.start, r.end), r.fixes.map((f) => line.slice(0, f.start) + f.text + line.slice(f.end))];
+    };
+    expect(apply(`<label for="emial">Email</label>`, `for="emial" — no element has id="emial"`, `for="email"`)).toEqual([`for="emial"`, [`<label for="email">Email</label>`]]);
+    expect(apply(`<button tabindex="2">Save</button>`, `tabindex="2" moves it ahead of everything else in keyboard order`, `tabindex="0", and move it in the page to change the order`)).toEqual([
+      `tabindex="2"`,
+      [`<button tabindex="0">Save</button>`],
+    ]);
+    expect(
+      apply(`<meta name="viewport" content="width=device-width, user-scalable=no">`, "user-scalable=no stops people zooming in to read", `content="width=device-width"`),
+    ).toEqual([`content="width=device-width, user-scalable=no"`, [`<meta name="viewport" content="width=device-width">`]]);
+    expect(apply(`<label>Email <input type="email"></label>`, `<input type="email"> has no autocomplete: browsers can't fill it in`, `autocomplete="email"`)).toEqual([
+      `<input type="email">`,
+      [`<label>Email <input autocomplete="email" type="email"></label>`],
+    ]);
+    // A suggestion with a placeholder in it isn't a fix.
+    expect(locate(`<img src="a.png">`, { message: "<img> has no alt", suggestion: `alt="what it shows", or alt="" if it's decoration` }).fixes).toEqual([]);
+  });
+
   test("gap with stack: one fix drops the gap and moves its value to the stack", () => {
     const line = `<div s="pad 8 stack 16 md:grid 3 gap 24">`;
     const r = locate(line, { message: "gap 24 with stack 16 — stack already sets the gap", suggestion: "stack 24" });
