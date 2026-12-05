@@ -11,10 +11,12 @@ import {
   findConfig,
   loadConfig,
   projectPaths,
+  resetWriteCache,
   runProject,
   type LoadedConfig,
   type WriteCache,
 } from "../node/project.js";
+import { DEFAULT_LIVE_PORT, liveScriptTag, startLiveServer, type LiveServer } from "../node/live.js";
 
 export interface Io {
   cwd: string;
@@ -37,6 +39,9 @@ Commands
 
 Options
   -w, --watch       check or build again on every change (Ctrl+C to stop)
+  --live            build --watch: update open pages as you save (CSS without a
+                    reload, errors in the page); implies --watch
+  --port <n>        --live: the port pages connect to (default 35729)
   --json            check, build: print the result as JSON (for CI and agents)
   --config <file>   config file (default: kerf.config.js)
   --hue <0-360>     brand hue for init (default 250)
@@ -50,6 +55,8 @@ interface Args {
   hue?: string;
   force: boolean;
   watch: boolean;
+  live: boolean;
+  port?: string;
   json: boolean;
   /** lsp: talk over stdin/stdout (the only transport; editors pass it anyway). */
   stdio?: boolean;
@@ -59,7 +66,7 @@ interface Args {
 }
 
 export function parseArgs(argv: string[]): Args {
-  const args: Args = { force: false, watch: false, json: false, help: false, version: false, unknown: [] };
+  const args: Args = { force: false, watch: false, live: false, json: false, help: false, version: false, unknown: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     const [flag, inline] = a.startsWith("--") && a.includes("=") ? [a.slice(0, a.indexOf("=")), a.slice(a.indexOf("=") + 1)] : [a, undefined];
@@ -68,6 +75,8 @@ export function parseArgs(argv: string[]): Args {
     else if (flag === "--hue") args.hue = value();
     else if (flag === "--force") args.force = true;
     else if (flag === "-w" || flag === "--watch") args.watch = true;
+    else if (flag === "--live") args.live = args.watch = true;
+    else if (flag === "--port") args.port = value();
     else if (flag === "--json") args.json = true;
     else if (flag === "--stdio") args.stdio = true;
     else if (flag === "-h" || flag === "--help") args.help = true;
@@ -279,11 +288,17 @@ interface Outcome {
   code: number;
   /** Output paths of a successful build. */
   written?: string[];
+  /** Output paths written this time. */
+  changed?: string[];
+  /** Whether anything but stylesheets changed (see runProject). */
+  markupChanged?: boolean;
+  /** The errors as printed, when the build failed (for the live overlay). */
+  errorText?: string;
 }
 
-async function checkOrBuild(write: boolean, args: Args, io: Io, loaded: LoadedConfig, cache?: WriteCache): Promise<Outcome> {
+async function checkOrBuild(write: boolean, args: Args, io: Io, loaded: LoadedConfig, cache?: WriteCache, live?: string): Promise<Outcome> {
   const c = paint(io);
-  const { result, paths, counts, written, changed } = await runProject(io.cwd, loaded, { write, cache });
+  const { result, paths, counts, written, changed, markupChanged } = await runProject(io.cwd, loaded, { write, cache, live });
   const { errors, warnings } = countBySeverity(result.diagnostics);
 
   // One JSON object on stdout: what an agent or a CI step reads instead of the text.
@@ -326,7 +341,7 @@ async function checkOrBuild(write: boolean, args: Args, io: Io, loaded: LoadedCo
 
   if (errors) {
     io.err(`\n${c.red("✗")} ${files}, ${problems}${write ? (cache ? " — kept the last good build" : " — nothing written") : ""}`);
-    return { code: 1 };
+    return { code: 1, errorText: formatDiagnostics(result.diagnostics.filter((d) => d.severity === "error")) };
   }
   const suffix = problems ? `, ${problems}` : "";
   if (write) {
@@ -339,7 +354,7 @@ async function checkOrBuild(write: boolean, args: Args, io: Io, loaded: LoadedCo
   } else {
     io.out(`${c.green("✓")} ${files} checked${suffix}`);
   }
-  return { code: 0, written };
+  return { code: 0, written, changed, markupChanged };
 }
 
 /** Editor and OS litter that shouldn't trigger a build. */
@@ -364,6 +379,15 @@ async function watchProject(write: boolean, args: Args, io: Io): Promise<number>
 
   const stamp = () => new Date().toTimeString().slice(0, 8);
 
+  // Live reload: a server pages connect to, and a script tag in every page.
+  let server: LiveServer | undefined;
+  if (args.live) {
+    const port = args.port === undefined ? DEFAULT_LIVE_PORT : Number(args.port);
+    if (!Number.isInteger(port) || port < 0 || port > 65535) throw new ProjectError(`--port must be a port number, got "${args.port}"`);
+    server = await startLiveServer(port);
+  }
+  const live = server && liveScriptTag(server.port);
+
   const once = async () => {
     running = true;
     // Editors save through temp files that are gone by now: name the files
@@ -378,21 +402,32 @@ async function watchProject(write: boolean, args: Args, io: Io): Promise<number>
       configPath = loaded.path;
       watchInput(projectPaths(io.cwd, loaded.config).input);
       // A changed config can change every output; don't trust the cache.
-      if (why.includes(display(io.cwd, loaded.path))) cache.clear();
-      const outcome = await checkOrBuild(write, args, io, loaded, cache);
+      if (why.includes(display(io.cwd, loaded.path))) resetWriteCache(cache);
+      const outcome = await checkOrBuild(write, args, io, loaded, cache, live);
+      let removed = false;
       if (outcome.written) {
         const now = new Set(outcome.written);
         for (const old of previous) {
           if (!now.has(old)) {
             await rm(old, { force: true });
             cache.delete(old);
+            removed = true;
           }
         }
         previous = now;
       }
+      if (server && why) {
+        // The first build has nothing to tell pages; after that: errors, a
+        // reload when markup or assets changed, or new stylesheets.
+        if (outcome.errorText) server.send({ type: "errors", lines: outcome.errorText.split("\n") });
+        else if (outcome.markupChanged || removed) server.send({ type: "reload" });
+        else if (outcome.changed?.length) server.send({ type: "css" });
+        else server.send({ type: "ok" });
+      }
     } catch (e) {
       if (!(e instanceof ProjectError)) throw e;
       io.err(`${c.red("✗")} ${e.message}`);
+      server?.send({ type: "errors", lines: [e.message] });
     }
     running = false;
     if (again) {
@@ -452,7 +487,7 @@ async function watchProject(write: boolean, args: Args, io: Io): Promise<number>
     watchers = [inputWatcher, rootWatcher].filter((w): w is FSWatcher => !!w);
   };
 
-  io.out(c.dim(`kerf ${write ? "build" : "check"} --watch — Ctrl+C to stop`));
+  io.out(c.dim(`kerf ${write ? "build" : "check"} --watch${server ? ` --live (pages connect to http://localhost:${server.port})` : ""} — Ctrl+C to stop`));
   await once();
   // Without a config (or with a broken one) nothing is watched yet: watch the folder.
   if (!rootWatcher) watchInput(watchedInput ?? resolve(io.cwd, "src"));
@@ -464,6 +499,19 @@ async function watchProject(write: boolean, args: Args, io: Io): Promise<number>
   });
   clearTimeout(timer);
   for (const w of watchers) w.close();
+  if (server) {
+    await server.close();
+    // Don't leave the live script in the output: build once more without it.
+    if (!failed) {
+      try {
+        const outcome = await checkOrBuild(write, args, io, await loadConfig(io.cwd, args.config));
+        if (outcome.code) io.err(c.yellow("! pages in the output still load the live reload script: run kerf build once it builds"));
+      } catch (e) {
+        if (!(e instanceof ProjectError)) throw e;
+        io.err(`${c.red("✗")} ${e.message}`);
+      }
+    }
+  }
   if (failed) throw failed;
   return 0;
 }
@@ -491,6 +539,14 @@ export async function run(argv: string[], io: Io): Promise<number> {
       case "check":
       case "build": {
         const write = args.command === "build";
+        if (args.live && !write) {
+          io.err("--live needs kerf build: kerf check writes nothing for pages to load");
+          return 1;
+        }
+        if (args.port !== undefined && !args.live) {
+          io.err("--port is for --live");
+          return 1;
+        }
         if (args.json && args.watch) {
           io.err("--json can't be used with --watch: it prints one result");
           return 1;

@@ -7,7 +7,7 @@ const color = Boolean(process.stdout.isTTY) && !process.env.NO_COLOR;
 // Otherwise Node's default applies: exit straight away.
 const stop = new AbortController();
 const argv = process.argv.slice(2);
-if (argv.includes("-w") || argv.includes("--watch")) {
+if (argv.includes("-w") || argv.includes("--watch") || argv.includes("--live")) {
   process.on("SIGINT", () => {
     if (stop.signal.aborted) process.exit(130);
     stop.abort();

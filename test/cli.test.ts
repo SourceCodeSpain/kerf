@@ -1,9 +1,11 @@
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { get } from "node:http";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { parseArgs, run } from "../src/cli/run.js";
+import { injectLiveScript, liveScriptTag, startLiveServer } from "../src/node/live.js";
 
 let cwd: string;
 let out: string[];
@@ -340,4 +342,133 @@ describe("--watch", () => {
     }
     expect(await done).toBe(0);
   });
+});
+
+describe("--live", () => {
+  const tag = liveScriptTag(35729);
+
+  test("parses --live (implies --watch) and --port", () => {
+    expect(parseArgs(["build", "--live"])).toMatchObject({ live: true, watch: true });
+    expect(parseArgs(["build", "--live", "--port", "4000"])).toMatchObject({ port: "4000" });
+  });
+
+  test("the script goes before the last </body>, or </html>, of pages only", () => {
+    expect(injectLiveScript(`<html><body><p>a</p></body></html>`, "html", tag)).toBe(`<html><body><p>a</p>${tag}\n</body></html>`);
+    expect(injectLiveScript(`<p>a</p></html>`, "php", tag)).toBe(`<p>a</p>${tag}\n</html>`);
+    // Partials, components and pages that already have it are left alone.
+    expect(injectLiveScript(`<p>a</p>`, "html", tag)).toBe(`<p>a</p>`);
+    expect(injectLiveScript(`<div></body></div>`, "jsx", tag)).toBe(`<div></body></div>`);
+    const once = injectLiveScript(`<body></body>`, "html", tag);
+    expect(injectLiveScript(once, "html", tag)).toBe(once);
+  });
+
+  test("a page that connects while the build is broken gets the errors, and not after a fix", async () => {
+    const server = await startLiveServer(0);
+    /** Connect, and collect what arrives in the first 200ms. */
+    const connect = () =>
+      new Promise<string>((ok) => {
+        get(`http://127.0.0.1:${server.port}/__kerf/events`, (res) => {
+          let body = "";
+          res.setEncoding("utf8");
+          res.on("data", (c: string) => (body += c));
+          setTimeout(() => (res.destroy(), ok(body)), 200);
+        });
+      });
+    try {
+      server.send({ type: "errors", lines: ["pad 13"] });
+      expect(await connect()).toContain(`"errors"`);
+      server.send({ type: "reload" });
+      expect(await connect()).not.toContain(`"errors"`);
+    } finally {
+      await server.close();
+    }
+  });
+
+  test("--live needs build; --port needs --live", async () => {
+    await project();
+    expect(await kerf("check", "--live")).toBe(1);
+    expect(err.at(-1)).toContain("--live needs kerf build");
+    expect(await kerf("build", "--port", "4000")).toBe(1);
+    expect(err.at(-1)).toContain("--port is for --live");
+  });
+
+  test("tells open pages to swap CSS, reload or show errors; removes the script on stop", async () => {
+    await project(undefined, {
+      "src/index.html": `<!doctype html><html lang="en"><head><title>a</title></head><body><p s="pad 8">a</p></body></html>`,
+      "src/_part.html": `<p s="pad 8">part</p>`,
+      "src/own.css": `p { color: red; }`,
+    });
+    const stop = new AbortController();
+    const done = run(["build", "--live", "--port", "0"], { cwd, out: (t) => out.push(t), err: (t) => err.push(t), signal: stop.signal });
+    const messages: { type: string; lines?: string[] }[] = [];
+    let close = () => {};
+    const wait = async (check: () => boolean, what: string) => {
+      const end = Date.now() + 10_000;
+      while (!check()) {
+        if (Date.now() > end) throw new Error(`timed out waiting for ${what}\nmessages: ${JSON.stringify(messages)}\nout: ${out.join("\n")}\nerr: ${err.join("\n")}`);
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    };
+    try {
+      await wait(() => /localhost:\d+/.test(out.join("\n")) && out.some((l) => l.startsWith("✓")), "first build");
+      const port = Number(/localhost:(\d+)/.exec(out.join("\n"))![1]);
+      const html = await read("dist/index.html");
+      expect(html).toContain(liveScriptTag(port) + "\n</body>");
+
+      // The client script is served, and the events stream connects.
+      const script = await new Promise<string>((ok) => get(`http://127.0.0.1:${port}/__kerf/live.js`, (res) => {
+        let body = "";
+        res.on("data", (c) => (body += c));
+        res.on("end", () => ok(body));
+      }));
+      expect(script).toContain("/__kerf/events");
+      await new Promise<void>((ok) => {
+        const req = get(`http://127.0.0.1:${port}/__kerf/events`, (res) => {
+          let buffer = "";
+          res.setEncoding("utf8");
+          res.on("data", (chunk: string) => {
+            buffer += chunk;
+            for (let i; (i = buffer.indexOf("\n\n")) >= 0; buffer = buffer.slice(i + 2)) {
+              const data = buffer.slice(0, i).split("\n").find((l) => l.startsWith("data: "));
+              if (data) messages.push(JSON.parse(data.slice(6)));
+            }
+          });
+          ok();
+        });
+        close = () => req.destroy();
+      });
+
+      // Only CSS changed: swap stylesheets.
+      await writeFile(join(cwd, "src/own.css"), `p { color: blue; }`);
+      await wait(() => messages.some((m) => m.type === "css"), "css");
+      expect(messages.some((m) => m.type === "reload")).toBe(false);
+
+      // The markup changed: reload.
+      await writeFile(join(cwd, "src/index.html"), `<!doctype html><html lang="en"><head><title>a</title></head><body><p s="pad 8">b</p></body></html>`);
+      await wait(() => messages.some((m) => m.type === "reload"), "reload");
+
+      // A broken build: the errors.
+      await writeFile(join(cwd, "src/index.html"), `<!doctype html><html lang="en"><head><title>a</title></head><body><p s="pad 13">b</p></body></html>`);
+      await wait(() => messages.some((m) => m.type === "errors"), "errors");
+      expect(messages.find((m) => m.type === "errors")!.lines!.join("\n")).toContain("pad 13");
+      // A fragment without </body> doesn't get the script.
+      expect(await read("dist/_part.html")).toBe(`<p class="k-pad-8">part</p>`);
+    } finally {
+      close();
+      stop.abort();
+    }
+    expect(await done).toBe(0);
+    // Stopped while broken: the warning says the script is still there.
+    expect(err.join("\n")).toContain("still load the live reload script");
+
+    // A clean stop after a good build removes it.
+    await writeFile(join(cwd, "src/index.html"), `<!doctype html><html lang="en"><head><title>a</title></head><body><p s="pad 8">c</p></body></html>`);
+    const again = new AbortController();
+    const second = run(["build", "--live", "--port", "0"], { cwd, out: (t) => out.push(t), err: (t) => err.push(t), signal: again.signal });
+    await wait(() => out.filter((l) => l.startsWith("✓")).length >= 3, "second session");
+    expect(await read("dist/index.html")).toContain("/__kerf/live.js");
+    again.abort();
+    expect(await second).toBe(0);
+    expect(await read("dist/index.html")).not.toContain("/__kerf/live.js");
+  }, 30_000);
 });

@@ -7,6 +7,7 @@ import { compile, expandIncludes, formatOf, hasIncludes, isPartial, type Compile
 import { isJs, jsxInJs } from "../compiler/formats.js";
 import type { KerfConfig } from "../config/index.js";
 import type { Diagnostic } from "../diagnostics.js";
+import { injectLiveScript } from "./live.js";
 
 export const CONFIG_FILES = ["kerf.config.js", "kerf.config.mjs"];
 export const DEFAULTS = { input: "src", outDir: "dist", css: "kerf.css" } as const;
@@ -109,6 +110,12 @@ export interface ProjectResult {
   written: string[];
   /** Output paths actually written this time (all of them without a cache). */
   changed: string[];
+  /**
+   * With a cache: whether anything other than stylesheets changed since the
+   * last build. Pages whose only change is the stylesheet's ?v= hash don't
+   * count, so live reload can swap the CSS instead of reloading the page.
+   */
+  markupChanged: boolean;
 }
 
 /**
@@ -118,6 +125,14 @@ export interface ProjectResult {
  */
 export type WriteCache = Map<string, string>;
 
+/** Cache key prefix for a page's markup without the stylesheet hash (live reload). */
+const MARKUP = "\0markup:";
+
+/** Forget what was written (so everything is rewritten), but keep the markup live reload compares against. */
+export function resetWriteCache(cache: WriteCache): void {
+  for (const key of cache.keys()) if (!key.startsWith(MARKUP)) cache.delete(key);
+}
+
 /**
  * Compile every HTML file and template (PHP, Blade, Twig, JSX…) in the input
  * folder. With `write`, and only if there are no errors, write them rewritten,
@@ -126,11 +141,13 @@ export type WriteCache = Map<string, string>;
 export async function runProject(
   cwd: string,
   loaded: LoadedConfig,
-  { write, cache, read = (f) => readFile(f, "utf8") }: {
+  { write, cache, read = (f) => readFile(f, "utf8"), live }: {
     write: boolean;
     cache?: WriteCache;
     /** How to read a source file: the editor passes its unsaved buffers through this. */
     read?: (file: string) => Promise<string>;
+    /** A script tag to add to every page (live reload), before </body>. */
+    live?: string;
   },
 ): Promise<ProjectResult> {
   const { config } = loaded;
@@ -183,6 +200,7 @@ export async function runProject(
   const result = compile(config, sources, display(cwd, loaded.path), stylesheets);
   const written: string[] = [];
   const changed: string[] = [];
+  let markupChanged = false;
 
   if (write && result.ok) {
     const target = (f: string) => join(paths.outDir, relative(paths.input, f));
@@ -198,18 +216,26 @@ export async function runProject(
     const cssName = basename(paths.css);
     for (const [i, file] of result.files.entries()) {
       const to = target(sources[i]!.abs);
-      const out = versionStylesheetLinks(file.html, cssName, version);
+      const html = live ? injectLiveScript(file.html, format(sources[i]!.abs), live) : file.html;
+      const out = versionStylesheetLinks(html, cssName, version);
+      // The page without the stylesheet's hash: did its markup change?
+      if (cache && cache.get(MARKUP + to) !== html) {
+        markupChanged = true;
+        cache.set(MARKUP + to, html);
+      }
       await put(to, () => writeFile(to, out), out);
     }
     for (const f of other) {
       const to = target(f);
       const st = cache ? await stat(f) : undefined;
+      const before = changed.length;
       await put(to, () => copyFile(f, to), st && `${st.size}:${st.mtimeMs}`);
+      if (changed.length > before && !f.toLowerCase().endsWith(".css")) markupChanged = true;
     }
     await put(paths.css, () => writeFile(paths.css, result.css), result.css);
   }
 
-  return { result, paths, counts: { html, templates: compiled.length - html, other: other.length }, written, changed };
+  return { result, paths, counts: { html, templates: compiled.length - html, other: other.length }, written, changed, markupChanged };
 }
 
 /**

@@ -25,8 +25,11 @@ npm install --save-dev @kerfcss/kerf
 npx kerf init
 npx kerf build          # src/ → dist/, with dist/kerf.css
 npx kerf build --watch
+npx kerf build --live   # --watch, and open pages update as you save
 npx kerf check --json   # diagnostics as JSON, for CI and AI agents
 ```
+
+With `--live`, pages served by your own server (PHP, Laravel, a static server) connect to Kerf on `localhost:35729` (`--port` to change it): when only CSS changed the stylesheets are swapped without a reload, when the markup changed the page reloads, and a failed build shows its errors in the page. The script tag is only added while `--live` runs, and removed when you stop it. Vite and Next.js have their own hot reload.
 
 `kerf init` also writes an `AGENTS.md`, so AI coding agents write `s=` and run the checks.
 
