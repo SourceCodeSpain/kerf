@@ -1,0 +1,6 @@
+<!-- Loaded in IDEs with HTML support. -->
+<idea-plugin>
+  <extensions defaultExtensionNs="com.intellij">
+    <xml.attributeDescriptorsProvider implementation="dev.kerfcss.jetbrains.KerfAttributeDescriptorsProvider"/>
+  </extensions>
+</idea-plugin>
