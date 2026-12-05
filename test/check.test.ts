@@ -155,9 +155,9 @@ describe("tap targets", () => {
     expect(checkTapTarget({ fontSize: 16, lineHeight: 1.5, padY: 8 }, { min: 24 })).toBeUndefined();
   });
 
-  test("falls back to min-height when no padding is enough", () => {
+  test("when no padding on the scale is enough, says to add a larger value", () => {
     const d = checkTapTarget({ fontSize: 12, lineHeight: 1, padY: 0 }, { min: 44, space: [0, 4, 8] });
-    expect(d?.suggestion).toBe("min-height 44");
+    expect(d?.suggestion).toBe("more pad-y: add a larger value to the space scale");
   });
 });
 

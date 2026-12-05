@@ -49,6 +49,6 @@ export function checkTapTarget(box: BoxMetrics, options: TapTargetOptions = {}):
     file,
     line,
     message: `${name ? `${name} — ` : ""}tap target ${shown}px tall, needs ${min}px`,
-    suggestion: padY !== undefined ? `pad-y ${padY}` : `min-height ${min}`,
+    suggestion: padY !== undefined ? `pad-y ${padY}` : `more pad-y: add a larger value to the space scale`,
   };
 }

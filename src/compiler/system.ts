@@ -489,6 +489,40 @@ export function buildSystem(
     }
   }
 
+  // Values a typo would otherwise turn into a default without a word.
+  const json = (v: unknown) => JSON.stringify(v);
+  const hue = config.brand.hue;
+  if (!(Number.isFinite(hue) && hue >= 0 && hue <= 360)) {
+    diagnostics.push(err(`brand.hue — must be a number from 0 to 360, got ${json(hue)}`));
+  }
+  for (const v of space) {
+    if (!(Number.isFinite(v) && v >= 0)) {
+      diagnostics.push(err(`space — every value must be a number of px, 0 or more, got ${json(v)}`));
+    }
+  }
+  if (new Set(space).size !== space.length) diagnostics.push(err(`space — a value is there twice`));
+  const t = config.text ?? {};
+  if (t.base !== undefined && !(Number.isFinite(t.base) && t.base > 0)) {
+    diagnostics.push(err(`text.base — must be a size in px greater than 0, got ${json(t.base)}`, "16"));
+  }
+  if (t.ratio !== undefined && !(Number.isFinite(t.ratio) && t.ratio > 1)) {
+    diagnostics.push(err(`text.ratio — must be a number greater than 1, got ${json(t.ratio)}`, "1.25"));
+  }
+  if (t.mobileRatio !== undefined && !(Number.isFinite(t.mobileRatio) && t.mobileRatio > 1 && t.mobileRatio <= (t.ratio ?? 1.25))) {
+    diagnostics.push(err(`text.mobileRatio — must be greater than 1 and no more than text.ratio, got ${json(t.mobileRatio)}`));
+  }
+  if (t.steps && new Set(t.steps).size !== t.steps.length) diagnostics.push(err(`text.steps — a name is there twice`));
+  const rules = config.rules ?? {};
+  if (rules.contrast !== undefined && rules.contrast !== "AA" && rules.contrast !== "AAA") {
+    diagnostics.push(err(`rules.contrast — "AA" or "AAA", got ${json(rules.contrast)}`, String(rules.contrast).toUpperCase() === "AAA" ? `"AAA"` : `"AA"`));
+  }
+  if (rules.tapTarget !== undefined && !(Number.isFinite(rules.tapTarget) && rules.tapTarget > 0)) {
+    diagnostics.push(err(`rules.tapTarget — must be a height in px greater than 0, got ${json(rules.tapTarget)}`, "44"));
+  }
+  if (rules.css !== undefined && rules.css !== "warning" && rules.css !== "error") {
+    diagnostics.push(err(`rules.css — "warning" or "error", got ${json(rules.css)}`));
+  }
+
   // Breakpoint names end at the first dash in a class (k-md-pad-16), so no
   // dashes, and they can't be a utility word.
   for (const { name, px } of system.breakpoints) {
