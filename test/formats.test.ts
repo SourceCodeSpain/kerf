@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { compile, formatOf, maskTemplate, type KerfConfig } from "../src/index.js";
+import { formatOfSource, jsxInJs } from "../src/compiler/formats.js";
 
 const config: KerfConfig = { brand: { hue: 250 } };
 const one = (path: string, source: string, cfg: KerfConfig = config) => {
@@ -16,6 +17,20 @@ describe("formats", () => {
     expect(formatOf("App.tsx")).toBe("jsx");
     expect(formatOf("x.HTML")).toBe("html");
     expect(formatOf("main.ts")).toBeUndefined();
+  });
+
+  test(".js and .mjs are JSX only when they use s= in JSX", () => {
+    expect(formatOf("page.js")).toBeUndefined();
+    expect(formatOfSource("app/page.js", `export default () => <main s="pad 16">x</main>;`)).toBe("jsx");
+    expect(formatOfSource("a.mjs", `export const L = ({ items }) => <ul>{items.map((i) => <li key={i} s='pad 8'>{i}</li>)}</ul>;`)).toBe("jsx");
+    expect(formatOfSource("App.tsx", `export const x = 1;`)).toBe("jsx");
+    expect(formatOfSource("a.cjs", `module.exports = () => <p s="pad 8" />;`)).toBeUndefined();
+    // s= that isn't on a JSX element: strings, template literals, comments, code.
+    expect(jsxInJs(`const html = '<div s="pad 16">';`)).toBe(false);
+    expect(jsxInJs("const html = `<div s=\"pad 16\">`;")).toBe(false);
+    expect(jsxInJs(`// <div s="pad 8">\nexport const x = 1;`)).toBe(false);
+    expect(jsxInJs(`let s = 1; if (a<b) s ="x";`)).toBe(false);
+    expect(jsxInJs(`export default () => <div className="x" />;`)).toBe(false);
   });
 
   test("masking keeps length and newlines", () => {

@@ -73,15 +73,38 @@ describe("Next.js loader", () => {
     expect((await load("app/data.ts", "export const s = 1;")).out).toBe("export const s = 1;");
   });
 
+  test(".js and .mjs with s= in JSX are compiled; other JavaScript passes through untouched", async () => {
+    await project({});
+    const jsx = `export default function Page() {\n  return <main s="stack 16"><p s="text-muted">Hi</p></main>;\n}\n`;
+    const page = await load("app/page.js", jsx);
+    expect(page.error).toBeUndefined();
+    expect(page.out).toContain(`<main className="k-stack-16"><p className="k-fg-text-muted">Hi</p></main>`);
+    expect((await load("app/layout.mjs", `export default () => <div s="pad 13" />;`)).error).toContain("app/layout.mjs:1");
+    for (const source of [
+      `export const s = 1;\n`,
+      `const html = '<div s="pad 13">';\nexport default html;\n`,
+      `export default () => <div className="x" />;\n`,
+    ]) {
+      const r = await load("app/util.js", source);
+      expect(r.out).toBe(source);
+      expect(r.deps).toEqual([]);
+    }
+    expect((await load("node_modules/x/index.js", jsx)).out).toBe(jsx);
+  });
+
   test("@kerf; in CSS becomes the stylesheet for what the components use, and watches them", async () => {
     await project({
       "app/page.tsx": `export default () => <div s="alert success">Saved</div>;`,
       "app/other.jsx": `export default () => <p s="badge info">New</p>;`,
+      "app/plain.js": `export default function Plain() { return <p s="badge warning">Old</p>; }`,
+      "app/util.mjs": `export const html = '<p s="badge danger">';`,
     });
     const r = await load("app/globals.css", `@kerf;\n\n.note { margin: var(--k-space-16); }\n`);
     expect(r.error).toBeUndefined();
     expect(r.out).toContain(".k-alert--success {");
     expect(r.out).toContain(".k-badge--info {");
+    expect(r.out).toContain(".k-badge--warning {");
+    expect(r.out).not.toContain(".k-badge--danger {");
     expect(r.out).toContain(".note { margin: var(--k-space-16); }");
     expect(r.out).not.toContain("@kerf");
     expect(r.deps).toContain(join(root, "app/page.tsx"));
@@ -112,7 +135,11 @@ describe("withKerf", () => {
     expect(rule.enforce).toBe("pre");
     expect(rule.test).toBeUndefined();
     const rules = config.turbopack.rules as Record<string, { loaders: Array<{ loader: string }>; as: string }>;
-    expect(Object.keys(rules)).toEqual(["*.svg", "*.tsx", "*.jsx", "*.css"]);
+    expect(Object.keys(rules)).toEqual(["*.svg", "*.tsx", "*.jsx", "*.js", "*.mjs", "*.css"]);
+    const resource = rule.resource as { and: RegExp[]; not: RegExp[] };
+    for (const f of ["app/page.tsx", "app/page.jsx", "app/page.js", "app/page.mjs", "app/globals.css"]) expect(resource.and[0]!.test(f), f).toBe(true);
+    expect(resource.and[0]!.test("app/data.ts")).toBe(false);
+    expect(resource.not[0]!.test("/x/node_modules/y/index.js")).toBe(true);
     expect(rules["*.tsx"]!.loaders[0]!.loader).toMatch(/loader\.cjs$/);
     expect(rules["*.css"]!.as).toBe("*.css");
   });

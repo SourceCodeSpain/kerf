@@ -36,7 +36,7 @@ export default function withKerf<T extends object>(config: T = {} as T, options:
       // Matched by `resource`, not `test`: Next turns its own CSS handling off
       // when a rule's test matches .css.
       config.module.rules.unshift({
-        resource: { and: [/\.(jsx|tsx|css)$/], not: [/[\\/]node_modules[\\/]/] },
+        resource: { and: [/\.(jsx|tsx|js|mjs|css)$/], not: [/[\\/]node_modules[\\/]/] },
         enforce: "pre",
         use: [loader],
       });
@@ -49,6 +49,9 @@ export default function withKerf<T extends object>(config: T = {} as T, options:
         // Not on node_modules or Next's own code ("foreign"); still TSX/JSX afterwards.
         "*.tsx": { loaders: [loader], as: "*.tsx", condition: { not: "foreign" } },
         "*.jsx": { loaders: [loader], as: "*.jsx", condition: { not: "foreign" } },
+        // JSX in .js and .mjs: compiled only when it uses s=, otherwise passed through.
+        "*.js": { loaders: [loader], as: "*.js", condition: { not: "foreign" } },
+        "*.mjs": { loaders: [loader], as: "*.mjs", condition: { not: "foreign" } },
         // Your CSS: checked, and @kerf; becomes the stylesheet.
         "*.css": { loaders: [loader], as: "*.css", condition: { not: "foreign" } },
       },

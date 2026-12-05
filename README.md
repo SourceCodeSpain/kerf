@@ -53,7 +53,7 @@ export default withKerf({ /* your Next config */ });
 @kerf;
 ```
 
-`s=` works in server and client components, errors stop the build and show in the dev overlay, and `kerf-env.d.ts` (from `kerf init`) types the `s` attribute in TSX. Other tools that run PostCSS can use `@kerfcss/kerf/postcss` with the same `@kerf;`.
+`s=` works in server and client components (`.jsx` and `.tsx`, and `.js` or `.mjs` files that use `s=` in JSX; other JavaScript is left alone), errors stop the build and show in the dev overlay, and `kerf-env.d.ts` (from `kerf init`) types the `s` attribute in TSX. Other tools that run PostCSS can use `@kerfcss/kerf/postcss` with the same `@kerf;`.
 
 Your own CSS can use the same scales (`var(--k-space-16)`, `var(--k-text-lg)`, `var(--k-text-muted)`), and `.css` files in your project are checked: off-scale spacing, font sizes and raw colours are warnings, with the variable to use.
 

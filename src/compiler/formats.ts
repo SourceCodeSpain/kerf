@@ -50,6 +50,30 @@ export function formatOf(path: string): Format | undefined {
   return EXTENSIONS.find(([ext]) => lower.endsWith(ext))?.[1];
 }
 
+/**
+ * Plain JavaScript files that may hold JSX, as many Next.js apps do. Not in
+ * EXTENSIONS: one is compiled only when it uses s= in JSX (see jsxInJs).
+ */
+export const JS_EXTENSIONS = [".js", ".mjs"];
+export const isJs = (path: string) => JS_EXTENSIONS.some((ext) => path.toLowerCase().endsWith(ext));
+
+const S_ATTR = /\ss\s*=\s*["'{]/;
+
+/**
+ * Does this JavaScript use s= in JSX? A cheap test for "s=" first, then the
+ * JSX reader the .jsx path uses: with the JavaScript masked, an s= must
+ * still be there, on a JSX element. Strings, comments and plain code that
+ * happen to contain s= don't count.
+ */
+export function jsxInJs(source: string): boolean {
+  return S_ATTR.test(source) && S_ATTR.test(maskTemplate(source, "jsx").text);
+}
+
+/** The format of a file, given its text: .js and .mjs are JSX when they use s= in JSX. */
+export function formatOfSource(path: string, source: string): Format | undefined {
+  return formatOf(path) ?? (isJs(path) && jsxInJs(source) ? "jsx" : undefined);
+}
+
 /** Formats whose attributes can hold a {expression}. */
 export const BRACE_ATTRS: ReadonlySet<Format> = new Set(["jsx", "svelte", "astro"]);
 

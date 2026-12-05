@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { resolve, sep } from "node:path";
 import type { HtmlTagDescriptor, Logger, Plugin, ViteDevServer } from "vite";
 import { buildCss, cssVars, emptyUsage, mergeUsage, type Usage } from "./compiler/css.js";
-import { formatOf, type Format } from "./compiler/formats.js";
+import { formatOf, formatOfSource, isJs, type Format } from "./compiler/formats.js";
 import { compileHtml } from "./compiler/html.js";
 import { checkStylesheet } from "./compiler/stylesheet.js";
 import { buildSystem, type System } from "./compiler/system.js";
@@ -33,10 +33,10 @@ const viteFormat = (f: string) => {
   const format = formatOf(f);
   return format && VITE_FORMATS.has(format) ? format : undefined;
 };
-const isModule = (f: string) => {
-  const format = viteFormat(f);
-  return !!format && format !== "html";
-};
+/** A page or component Kerf compiles, given its text: .js and .mjs only when they use s= in JSX. */
+const viteFormatOf = (f: string, source: string) => viteFormat(f) ?? (isJs(f) ? formatOfSource(f, source) : undefined);
+/** Might Kerf compile this file? .js and .mjs are read to find out. */
+const mayCompile = (f: string) => !!viteFormat(f) || isJs(f);
 
 /**
  * One spelling per file, whoever names it: Vite's ids use forward slashes on
@@ -55,7 +55,7 @@ function splitQuery(id: string): [string, string] {
 
 /**
  * Kerf for Vite: compiles `s=` in every HTML page and in JSX/TSX, Vue, Svelte
- * and Astro components, serves the stylesheet for exactly what they use, and
+ * and Astro components (and .js/.mjs files that use `s=` in JSX), serves the stylesheet for exactly what they use, and
  * fails the build (or shows the dev overlay) on design-system and
  * accessibility errors.
  */
@@ -78,11 +78,16 @@ export default function kerf(options: KerfPluginOptions = {}): Plugin {
     configDiagnostics = r.diagnostics;
   }
 
-  function compilePage(file: string, source: string): string {
+  function compilePage(file: string, source: string, format: Format | undefined = viteFormatOf(file, source)): string {
     if (!system) return source;
     file = key(file);
+    // A .js file without s= in JSX: plain JavaScript, left alone.
+    if (!format) {
+      pages.delete(file);
+      return source;
+    }
     const usage = emptyUsage();
-    const r = compileHtml(source, display(root, file), system, usage, viteFormat(file) ?? "html");
+    const r = compileHtml(source, display(root, file), system, usage, format);
     pages.set(file, { usage, diagnostics: r.diagnostics });
     return r.html;
   }
@@ -120,7 +125,7 @@ export default function kerf(options: KerfPluginOptions = {}): Plugin {
   async function scan() {
     pages.clear();
     const all = (await walk(root)).filter((f) => !(outDir && key(f).startsWith(outDir + "/")));
-    for (const f of all.filter((f) => viteFormat(f))) compilePage(f, await readFile(f, "utf8"));
+    for (const f of all.filter(mayCompile)) compilePage(f, await readFile(f, "utf8"));
     for (const f of all.filter((f) => isStylesheet(key(f)))) checkCss(f, await readFile(f, "utf8"));
     refreshCss();
   }
@@ -204,8 +209,14 @@ export default function kerf(options: KerfPluginOptions = {}): Plugin {
         if (server) log(pages.get(key(id))?.diagnostics ?? []);
         return undefined;
       }
-      if (id.includes("?") || id.includes("/node_modules/") || !isModule(id) || !system) return undefined;
-      const out = compilePage(id, code);
+      if (id.includes("?") || id.includes("/node_modules/") || !mayCompile(id) || !system) return undefined;
+      const format = viteFormatOf(id, code);
+      if (!format || format === "html") {
+        // A .js file that no longer uses s=: nothing of it in the stylesheet.
+        if (isJs(id) && pages.delete(key(id))) refreshCss();
+        return undefined;
+      }
+      const out = compilePage(id, code, format);
       refreshCss();
       const diagnostics = pages.get(key(id))?.diagnostics ?? [];
       if (server) {
@@ -226,7 +237,7 @@ export default function kerf(options: KerfPluginOptions = {}): Plugin {
     transformIndexHtml: {
       order: "pre",
       handler(html, ctx) {
-        const out = compilePage(ctx.filename, html);
+        const out = compilePage(ctx.filename, html, "html");
         refreshCss();
         const tags: HtmlTagDescriptor[] = [];
         if (options.inject !== false && !html.includes(CSS_ID) && !html.includes(VIRTUAL_ID)) {
@@ -259,7 +270,7 @@ export default function kerf(options: KerfPluginOptions = {}): Plugin {
           s.ws.send({ type: "full-reload" });
           return;
         }
-        if (!viteFormat(file) || file.startsWith(outDir + "/")) return;
+        if (!mayCompile(file) || file.startsWith(outDir + "/")) return;
         if (removed) pages.delete(file);
         else compilePage(file, await readFile(file, "utf8"));
         refreshCss();

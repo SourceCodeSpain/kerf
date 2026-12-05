@@ -1,5 +1,5 @@
 import { emptyUsage } from "./compiler/css.js";
-import { formatOf } from "./compiler/formats.js";
+import { formatOfSource } from "./compiler/formats.js";
 import { compileHtml } from "./compiler/html.js";
 import { formatDiagnostics } from "./diagnostics.js";
 import { display } from "./node/project.js";
@@ -7,7 +7,7 @@ import { kerfStylesheet, session } from "./node/session.js";
 
 /**
  * The webpack and Turbopack loader `withKerf()` adds to Next.js. In JSX/TSX
- * it rewrites `s=` to `className`; in your CSS it checks your own rules and
+ * (and .js/.mjs files that use `s=` in JSX) it rewrites `s=` to `className`; in your CSS it checks your own rules and
  * replaces `@kerf;` with the stylesheet for what the project uses. Errors
  * fail the module (the build stops; in dev, Next shows its error overlay),
  * warnings are passed on.
@@ -35,7 +35,8 @@ export default function kerfLoader(this: LoaderContext, source: string): void {
   const done = this.async();
   const file = this.resourcePath;
   const css = file.toLowerCase().endsWith(".css");
-  if (inModules(file) || (!css && formatOf(file) !== "jsx")) return done(null, source);
+  // .js and .mjs only when they use s= in JSX; everything else passes through untouched.
+  if (inModules(file) || (!css && formatOfSource(file, source) !== "jsx")) return done(null, source);
   const options = this.getOptions?.() ?? {};
   const root = options.root ?? process.cwd();
   session(root, options.config).then(

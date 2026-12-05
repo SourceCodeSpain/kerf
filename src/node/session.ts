@@ -1,7 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
 import { buildCss, cssVars, emptyUsage, mergeUsage, type Usage } from "../compiler/css.js";
 import { checkStylesheet } from "../compiler/stylesheet.js";
-import { formatOf } from "../compiler/formats.js";
+import { formatOf, formatOfSource, isJs } from "../compiler/formats.js";
 import { compileHtml } from "../compiler/html.js";
 import { buildSystem, type System } from "../compiler/system.js";
 import type { Diagnostic } from "../diagnostics.js";
@@ -51,15 +51,17 @@ export async function projectUsage(s: Session, skip: (file: string) => boolean =
   for (const f of all) {
     const format = formatOf(f);
     const css = f.toLowerCase().endsWith(".css");
-    if (!(format && MARKUP.has(format)) && !css) continue;
+    // .js and .mjs are read too: they count when they use s= in JSX.
+    if (!(format && MARKUP.has(format)) && !css && !isJs(f)) continue;
     const mtime = (await stat(f)).mtimeMs;
     seen.add(f);
     read.push(f);
     if (files.get(f)?.mtime === mtime) continue;
     const source = await readFile(f, "utf8");
     const usage = emptyUsage();
+    const markup = format ?? formatOfSource(f, source);
     if (css) usage.vars = cssVars(source);
-    else if (s.system) compileHtml(source, display(s.root, f), s.system, usage, format!);
+    else if (s.system && markup) compileHtml(source, display(s.root, f), s.system, usage, markup);
     files.set(f, { mtime, usage });
   }
   for (const f of files.keys()) if (!seen.has(f)) files.delete(f);

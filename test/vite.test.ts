@@ -168,6 +168,32 @@ describe("vite dev server", () => {
 });
 
 describe("vite dev server: components", () => {
+  test(".js files are compiled when they use s= in JSX, and left alone otherwise", async () => {
+    await project({
+      "App.js": `export const A = () => <p s="pad 8">x</p>;\n`,
+      "util.js": `export const html = '<p s="pad 12">';\n`,
+    });
+    // The plugin's own hooks: Vite itself needs telling that .js holds JSX.
+    const plugin = kerf();
+    type Fn = (...a: unknown[]) => unknown;
+    const hook = (h: unknown) => (typeof h === "function" ? h : (h as { handler: Fn }).handler) as Fn;
+    const ctx = { error: (m: string) => { throw new Error(m); }, warn: () => {} };
+    hook(plugin.configResolved)({ root, build: { outDir: "dist" }, logger: { error() {}, warn() {} } });
+    await hook(plugin.buildStart).call(ctx, {});
+    const css = () => hook(plugin.load).call(ctx, "/__kerf.css") as string;
+    // The first scan found App.js, and not util.js.
+    expect(css()).toContain(".k-pad-8");
+    expect(css()).not.toContain(".k-pad-12");
+    const id = (f: string) => join(root, f).replaceAll("\\", "/");
+    const app = (await hook(plugin.transform).call(ctx, await read("App.js"), id("App.js"))) as { code: string };
+    expect(app.code).toContain(`<p className="k-pad-8">x</p>`);
+    expect(await hook(plugin.transform).call(ctx, await read("util.js"), id("util.js"))).toBeUndefined();
+    // s= taken out of App.js: its classes leave the stylesheet.
+    expect(await hook(plugin.transform).call(ctx, `export const A = () => <p>x</p>;\n`, id("App.js"))).toBeUndefined();
+    expect(css()).not.toContain(".k-pad-8");
+  });
+
+
   test("transforms components, reports errors to the overlay, and updates the stylesheet", async () => {
     await project({ "App.jsx": `export const A = () => <p s="pad 8">x</p>;\n` });
     const server = await createServer({ ...viteConfig([]), server: { port: 0, ws: false }, oxc: { jsx: { runtime: "classic" } } } as InlineConfig);

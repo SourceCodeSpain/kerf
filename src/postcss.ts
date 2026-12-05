@@ -59,7 +59,7 @@ function kerf(options: KerfPostcssOptions = {}) {
 
       // Watch what the stylesheet is made from, so an edit to a component updates it.
       for (const file of r.read) result.messages.push({ type: "dependency", plugin: "kerf", file, parent: from });
-      result.messages.push({ type: "dir-dependency", plugin: "kerf", dir, glob: "**/*.{jsx,tsx,html,css}", parent: from });
+      result.messages.push({ type: "dir-dependency", plugin: "kerf", dir, glob: "**/*.{jsx,tsx,js,mjs,html,css}", parent: from });
       at[0]!.replaceWith(...postcss.parse(r.generated ?? "", { from: undefined }).nodes);
       for (const extra of at.slice(1)) extra.replaceWith();
     },
