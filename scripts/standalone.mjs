@@ -18,7 +18,8 @@ const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 const host = `${platform() === "win32" ? "windows" : platform()}-${arch()}`;
 const targets = process.argv.slice(2).length ? process.argv.slice(2) : [host];
 
-const run = (cmd, args, cwd = root) => execFileSync(cmd, args, { cwd, stdio: "inherit", shell: platform() === "win32" && cmd === "bun" });
+// No shell: it would strip the quotes from the version passed to --define.
+const run = (cmd, args, cwd = root) => execFileSync(cmd, args, { cwd, stdio: "inherit" });
 
 for (const target of targets) {
   const windows = target.startsWith("windows");

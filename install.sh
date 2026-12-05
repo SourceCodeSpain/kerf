@@ -60,7 +60,7 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 archive="kerf-$target.tar.gz"
-echo "Downloading $archive…"
+echo "Downloading ${archive}..."
 curl -fL --progress-bar "$base/$archive" -o "$tmp/$archive" || fail "couldn't download $base/$archive"
 curl -fsSL "$base/SHA256SUMS" -o "$tmp/SHA256SUMS" || fail "couldn't download the checksums"
 
