@@ -1,12 +1,16 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { homedir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
 import { commands, window, workspace, type ExtensionContext } from "vscode";
 import { LanguageClient, TransportKind, type LanguageClientOptions, type ServerOptions } from "vscode-languageclient/node";
 
 /**
  * Starts `kerf lsp` from the project's own @kerfcss/kerf, so the editor
  * reports exactly what that project's build does, with its version of Kerf.
- * Everything else (checks, completion, hover, fixes) is in the server.
+ * Without one (no Node in the project), the standalone kerf binary on PATH
+ * or in ~/.kerf/bin. Everything else (checks, completion, hover, fixes) is
+ * in the server.
  */
 
 /** `kerf lsp` arrived in this version. */
@@ -45,8 +49,28 @@ const PATTERN = "**/*.{njk,jinja,jinja2,liquid,erb,ejs,hbs,handlebars,mustache,t
 
 let client: LanguageClient | undefined;
 
+type Found = { cli: string; version: string } | { binary: string; version: string };
+
+/** The standalone binary (install.sh, install.ps1): on PATH, or where they put it. */
+function findBinary(): Found | undefined {
+  const name = process.platform === "win32" ? "kerf.exe" : "kerf";
+  const dirs = [...(process.env.PATH ?? "").split(delimiter), join(process.env.KERF_INSTALL ?? join(homedir(), ".kerf"), "bin")];
+  for (const dir of dirs) {
+    const binary = dir && join(dir, name);
+    if (!binary || !existsSync(binary)) continue;
+    try {
+      const version = execFileSync(binary, ["--version"], { encoding: "utf8", timeout: 10_000 }).trim();
+      // Anything that answers with a version: the binary, or a global npm install.
+      if (/^\d+\.\d+\.\d+/.test(version)) return { binary, version };
+    } catch {
+      // Not runnable: try the next.
+    }
+  }
+  return undefined;
+}
+
 /** The installed Kerf nearest above a config file: its CLI and version. */
-function findKerf(configDir: string): { cli: string; version: string } | undefined {
+function findKerf(configDir: string): Found | undefined {
   for (let d = configDir; ; d = dirname(d)) {
     const pkg = join(d, "node_modules", "@kerfcss", "kerf");
     const cli = join(pkg, "dist", "cli", "index.js");
@@ -69,9 +93,11 @@ const atLeast = (version: string, min: number[]) => {
 async function start(context: ExtensionContext): Promise<void> {
   const configs = await workspace.findFiles("**/kerf.config.{js,mjs}", "**/node_modules/**", 20);
   if (!configs.length) return;
-  const found = configs.map((c) => findKerf(dirname(c.fsPath))).find(Boolean);
+  const found = configs.map((c) => findKerf(dirname(c.fsPath))).find(Boolean) ?? findBinary();
   if (!found) {
-    void window.showInformationMessage("Kerf: install @kerfcss/kerf in this project to see its checks as you type (npm i -D @kerfcss/kerf).");
+    void window.showInformationMessage(
+      "Kerf: install Kerf to see its checks as you type: npm i -D @kerfcss/kerf in this project, or without Node, from kerfcss.dev/docs/#install.",
+    );
     return;
   }
   if (!atLeast(found.version, MIN_VERSION)) {
@@ -81,11 +107,17 @@ async function start(context: ExtensionContext): Promise<void> {
     return;
   }
 
-  const server: ServerOptions = {
-    // Run with the editor's own Node, from the project's Kerf.
-    run: { module: found.cli, args: ["lsp"], transport: TransportKind.stdio },
-    debug: { module: found.cli, args: ["lsp"], transport: TransportKind.stdio },
-  };
+  const server: ServerOptions =
+    "cli" in found
+      ? {
+          // Run with the editor's own Node, from the project's Kerf.
+          run: { module: found.cli, args: ["lsp"], transport: TransportKind.stdio },
+          debug: { module: found.cli, args: ["lsp"], transport: TransportKind.stdio },
+        }
+      : {
+          run: { command: found.binary, args: ["lsp"], transport: TransportKind.stdio },
+          debug: { command: found.binary, args: ["lsp"], transport: TransportKind.stdio },
+        };
   const options: LanguageClientOptions = {
     documentSelector: [
       ...LANGUAGES.map((language) => ({ scheme: "file", language })),

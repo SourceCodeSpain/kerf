@@ -29,6 +29,19 @@ npx kerf build --live   # --watch, and open pages update as you save
 npx kerf check --json   # diagnostics as JSON, for CI and AI agents
 ```
 
+### Without Node
+
+For PHP, Laravel, WordPress, Django, Rails or plain HTML projects without Node, install the standalone `kerf` binary. It has the same commands, and `kerf lsp` for editors:
+
+```sh
+curl -fsSL https://kerfcss.dev/install.sh | sh        # Linux, macOS
+irm https://kerfcss.dev/install.ps1 | iex             # Windows (PowerShell)
+kerf init
+kerf build --live
+```
+
+It goes in `~/.kerf/bin`, which the script adds to your PATH; run it again to update. Set `KERF_VERSION=0.7.1` for a version, or download the archives from [GitHub releases](https://github.com/SourceCodeSpain/kerf/releases) (with `SHA256SUMS`). Binaries: Linux x64 and arm64 (glibc, and musl for Alpine, which needs `apk add libstdc++ libgcc`), macOS Apple Silicon and Intel, Windows x64. The Vite, Next.js and PostCSS plugins need the npm package.
+
 With `--live`, pages served by your own server (PHP, Laravel, a static server) connect to Kerf on `localhost:35729` (`--port` to change it): when only CSS changed the stylesheets are swapped without a reload, when the markup changed the page reloads, and a failed build shows its errors in the page. The script tag is only added while `--live` runs, and removed when you stop it. Vite and Next.js have their own hot reload.
 
 `kerf init` also writes an `AGENTS.md`, so AI coding agents write `s=` and run the checks.

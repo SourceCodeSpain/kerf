@@ -92,7 +92,12 @@ function paint(io: Io) {
   return { red: wrap(31), yellow: wrap(33), green: wrap(32), dim: wrap(2) };
 }
 
+/** Set when this is the standalone binary (no Node): its version, built in. */
+declare const __KERF_STANDALONE__: string | undefined;
+export const standalone = typeof __KERF_STANDALONE__ === "string" ? __KERF_STANDALONE__ : undefined;
+
 async function version(): Promise<string> {
+  if (standalone) return standalone;
   const pkg = new URL("../../package.json", import.meta.url);
   try {
     return JSON.parse(await readFile(pkg, "utf8")).version;
@@ -255,7 +260,8 @@ async function init(args: Args, io: Io): Promise<number> {
   // Instructions for AI coding agents; an existing AGENTS.md is the project's own.
   const agents = join(io.cwd, "AGENTS.md");
   if (!existsSync(agents)) {
-    await writeFile(agents, agentsTemplate);
+    // The standalone binary is on PATH: no npx.
+    await writeFile(agents, standalone ? agentsTemplate.replaceAll("npx kerf", "kerf") : agentsTemplate);
     io.out(`${c.green("✓")} wrote AGENTS.md (for AI coding agents)`);
   } else {
     io.out(c.dim(`AGENTS.md exists: add Kerf's section from https://kerfcss.dev/llms.txt if you use AI agents`));

@@ -27,8 +27,9 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  # The VS Code extension: types, bundle and package (it runs in VS Code, so
-  # its end-to-end test, npm test in editors/vscode, needs a display and runs locally).
+  # The VS Code extension: types, bundle and package, then its end-to-end test
+  # in a real VS Code (under xvfb): with the project's node_modules, and with
+  # only the standalone binary.
   vscode:
     runs-on: ubuntu-latest
     defaults:
@@ -44,3 +45,60 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run package
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Kerf, built (for node_modules) and standalone
+        working-directory: .
+        run: npm ci && npm run build && node scripts/standalone.mjs linux-x64
+      - name: End-to-end, with node_modules
+        run: xvfb-run -a npm test
+      - name: End-to-end, with the standalone binary
+        run: xvfb-run -a npm test
+        env:
+          KERF_BINARY: ../../standalone/linux-x64/kerf
+
+  # The standalone binary (no Node), built with Bun and run as someone without
+  # Node would: init, build, check, the language server, --live.
+  standalone:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: linux-x64 }
+          - { os: ubuntu-24.04-arm, target: linux-arm64 }
+          - { os: macos-latest, target: darwin-arm64 }
+          - { os: macos-15-intel, target: darwin-x64 }
+          - { os: windows-latest, target: windows-x64 }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: npm ci
+      - run: node scripts/standalone.mjs ${{ matrix.target }}
+      - run: node scripts/smoke.mjs standalone/${{ matrix.target }}/kerf${{ startsWith(matrix.target, 'windows') && '.exe' || '' }}
+      # The install scripts, against the binary just built (served locally, as a release would be).
+      - name: Install script
+        shell: bash
+        run: |
+          cd standalone
+          node -e 'const fs=require("fs"),c=require("crypto");fs.writeFileSync("SHA256SUMS",fs.readdirSync(".").filter(f=>/^kerf-.*\.(tar\.gz|zip)$/.test(f)).map(f=>c.createHash("sha256").update(fs.readFileSync(f)).digest("hex")+"  "+f+"\n").join(""))'
+          python3 -m http.server 8798 >/dev/null 2>&1 &
+          sleep 2
+          echo "KERF_DOWNLOAD_BASE=http://localhost:8798" >> "$GITHUB_ENV"
+      - name: install.sh
+        if: runner.os != 'Windows'
+        run: sh install.sh && ~/.kerf/bin/kerf --version
+      - name: install.ps1
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./install.ps1
+          & "$env:USERPROFILE\.kerf\bin\kerf.exe" --version
+          if (-not ([Environment]::GetEnvironmentVariable("Path", "User") -split ";" -contains "$env:USERPROFILE\.kerf\bin")) { throw "not on PATH" }

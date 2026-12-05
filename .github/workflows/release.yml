@@ -3,6 +3,10 @@ name: Release
 # Pushing a version tag (v0.1.3) publishes that version to npm, once the
 # maintainer approves the "npm" environment. npm trusts this workflow through
 # trusted publishing (OIDC): there is no npm token anywhere.
+#
+# It also builds the standalone binaries (no Node needed), tests each on its
+# own OS, and attaches them to a GitHub release, which install.sh and
+# install.ps1 download from.
 
 on:
   push:
@@ -51,3 +55,58 @@ jobs:
       - run: npm run build
       # Checked and built above, so prepublishOnly doesn't run them again.
       - run: npm publish --ignore-scripts
+
+  binaries:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: linux-x64 }
+          - { os: ubuntu-24.04-arm, target: linux-arm64 }
+          - { os: ubuntu-latest, target: linux-x64-musl, alpine: true }
+          - { os: ubuntu-24.04-arm, target: linux-arm64-musl, alpine: true }
+          - { os: macos-latest, target: darwin-arm64 }
+          - { os: macos-15-intel, target: darwin-x64 }
+          - { os: windows-latest, target: windows-x64 }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: npm ci
+      - run: node scripts/standalone.mjs ${{ matrix.target }}
+      - name: Smoke test
+        if: ${{ !matrix.alpine }}
+        run: node scripts/smoke.mjs standalone/${{ matrix.target }}/kerf${{ startsWith(matrix.target, 'windows') && '.exe' || '' }}
+      - name: Smoke test (Alpine, musl)
+        if: ${{ matrix.alpine }}
+        run: docker run --rm -v "$PWD:/kerf" -w /kerf node:24-alpine node scripts/smoke.mjs standalone/${{ matrix.target }}/kerf
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kerf-${{ matrix.target }}
+          path: standalone/kerf-${{ matrix.target }}.*
+          if-no-files-found: error
+
+  github-release:
+    needs: [publish, binaries]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Checksums
+        working-directory: assets
+        run: sha256sum kerf-* > SHA256SUMS && cat SHA256SUMS
+      - name: Release with the binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" assets/*
+          --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --verify-tag

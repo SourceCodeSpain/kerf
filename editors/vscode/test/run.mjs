@@ -10,12 +10,22 @@ const root = await mkdtemp(join(tmpdir(), "kerf-vscode-"));
 await writeFile(join(root, "kerf.config.js"), "export default { brand: { hue: 250 } };\n");
 await mkdir(join(root, "src"));
 await writeFile(join(root, "src/index.html"), `<!doctype html>\n<html lang="en">\n<main s="stack 16 pad 13">ok</main>\n</html>\n`);
-// The project's Kerf: this checkout's build.
-const pkg = join(root, "node_modules/@kerfcss/kerf");
-await mkdir(pkg, { recursive: true });
-const meta = JSON.parse(await readFile(join(kerf, "package.json"), "utf8"));
-await writeFile(join(pkg, "package.json"), JSON.stringify({ ...meta, version: process.env.KERF_VERSION ?? meta.version }));
-await symlink(join(kerf, "dist"), join(pkg, "dist"));
+// The project's Kerf: this checkout's build. Or, with KERF_BINARY=<path to
+// a standalone kerf>, no node_modules: the extension finds the binary where
+// install.sh puts it.
+const env = {};
+if (process.env.KERF_BINARY) {
+  const install = join(root, ".kerf-install");
+  await mkdir(join(install, "bin"), { recursive: true });
+  await symlink(resolve(process.env.KERF_BINARY), join(install, "bin", process.platform === "win32" ? "kerf.exe" : "kerf"));
+  env.KERF_INSTALL = install;
+} else {
+  const pkg = join(root, "node_modules/@kerfcss/kerf");
+  await mkdir(pkg, { recursive: true });
+  const meta = JSON.parse(await readFile(join(kerf, "package.json"), "utf8"));
+  await writeFile(join(pkg, "package.json"), JSON.stringify({ ...meta, version: process.env.KERF_VERSION ?? meta.version }));
+  await symlink(join(kerf, "dist"), join(pkg, "dist"));
+}
 
 const out = join(root, "result.json");
 process.env.KERF_TEST_OUT = out;
@@ -23,7 +33,7 @@ await runTests({
   extensionDevelopmentPath: ext,
   extensionTestsPath: join(ext, "test/suite.cjs"),
   launchArgs: [root, "--disable-extensions", "--disable-gpu", "--skip-welcome", "--skip-release-notes", "--disable-workspace-trust"],
-  extensionTestsEnv: { KERF_TEST_OUT: out },
+  extensionTestsEnv: { KERF_TEST_OUT: out, ...env },
 });
 const r = JSON.parse(await readFile(out, "utf8"));
 const checks = [

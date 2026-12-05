@@ -18,10 +18,17 @@ npm install --save-dev @kerfcss/kerf
 npx kerf init
 ```
 
-The extension runs your project's own Kerf (`kerf lsp`), so the editor reports exactly what your build does. After updating Kerf, run **Kerf: Restart** from the command palette.
+Or, for a project without Node, the standalone `kerf` binary (0.7.1 or later):
+
+```sh
+curl -fsSL https://kerfcss.dev/install.sh | sh        # Linux, macOS
+irm https://kerfcss.dev/install.ps1 | iex             # Windows (PowerShell)
+```
+
+The extension runs your project's own Kerf (`kerf lsp`), so the editor reports exactly what your build does. Without one in `node_modules`, it uses the `kerf` on your PATH or in `~/.kerf/bin`. After updating Kerf, run **Kerf: Restart** from the command palette.
 
 ## Other editors
 
-`kerf lsp` is a standard language server over stdin and stdout. Point any editor with LSP support at `npx kerf lsp` for the file types above.
+`kerf lsp` is a standard language server over stdin and stdout. Point any editor with LSP support at `npx kerf lsp` (or `kerf lsp`, with the standalone binary) for the file types above.
 
 [Docs](https://kerfcss.dev/docs/tools/#editor) · [Source](https://github.com/SourceCodeSpain/kerf)

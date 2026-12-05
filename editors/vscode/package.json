@@ -2,7 +2,7 @@
   "name": "kerf",
   "displayName": "Kerf",
   "description": "Kerf's checks as you type: off-scale values, contrast, missing labels and names. s= completion from your design system, the CSS on hover, and one-click fixes.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "kerfcss",
   "license": "MIT",
   "icon": "icon.png",
