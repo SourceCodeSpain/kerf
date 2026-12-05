@@ -227,7 +227,7 @@ describe("guards", () => {
 
   test("missing config, missing input, bad hue, bad config shape", async () => {
     expect(await kerf("check")).toBe(1);
-    expect(err.at(-1)).toContain('run "kerf init"');
+    expect(err.at(-1)).toMatch(/no kerf\.config\.js or kerf\.config\.mjs in .* — run "kerf init"/);
 
     await project();
     expect(await kerf("check")).toBe(1);

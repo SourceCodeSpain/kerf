@@ -33,7 +33,7 @@ export async function loadConfig(cwd: string, explicit?: string): Promise<Loaded
   const path = findConfig(cwd, explicit);
   if (!path || !existsSync(path)) {
     throw new ProjectError(
-      explicit ? `config not found: ${explicit}` : `no kerf.config.js in ${display(process.cwd(), cwd)} — run "kerf init"`,
+      explicit ? `config not found: ${explicit}` : `no kerf.config.js or kerf.config.mjs in ${display(process.cwd(), cwd)} — run "kerf init"`,
     );
   }
   let mod: { default?: unknown };
