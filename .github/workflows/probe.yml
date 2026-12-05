@@ -1,0 +1,54 @@
+name: PR title probe
+
+# Every pull request title starts with its type: feat, fix, docs, hotfix or
+# chore. The title becomes the commit message on main (squash merge), the
+# label comes from it, and the release notes are grouped by those labels.
+#
+# pull_request_target so labels can be added to pull requests from forks. It
+# never checks out or runs the pull request's code: it only reads the title.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  pull-requests: write
+  issues: write
+
+jobs:
+  title:
+    name: PR title
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v9
+        with:
+          script: |
+            const types = {
+              feat: "enhancement",
+              fix: "bug",
+              docs: "documentation",
+              hotfix: "hotfix",
+              chore: "chore",
+            };
+            const title = context.payload.pull_request.title;
+            const m = /^(\w+)(\([\w./-]+\))?!?: \S/.exec(title);
+            const type = m?.[1];
+            if (!type || !(type in types)) {
+              core.setFailed(
+                `The title "${title}" needs a type first: feat, fix, docs, hotfix or chore, then a colon and a space. ` +
+                  `For example "fix: pad-x 13 suggests 12 or 16". Edit the title and this check runs again. ` +
+                  `hotfix is only for something broken in the latest release. See CONTRIBUTING.md.`,
+              );
+              return;
+            }
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.pull_request.number;
+            const current = context.payload.pull_request.labels.map((l) => l.name);
+            for (const label of Object.values(types)) {
+              if (label !== types[type] && current.includes(label)) {
+                await github.rest.issues.removeLabel({ owner, repo, issue_number, name: label });
+              }
+            }
+            if (!current.includes(types[type])) {
+              await github.rest.issues.addLabels({ owner, repo, issue_number, labels: [types[type]] });
+            }
+            core.info(`${type}: labelled ${types[type]}`);
