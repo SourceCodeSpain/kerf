@@ -38,8 +38,8 @@ describe("menu", () => {
   test("mistakes say what to write", () => {
     const r = one([`<ul s="menu stack 8"></ul>`, `<ul id="m" popover s="md:menu"></ul>`].join("\n"));
     expect(r.found).toEqual([
-      [1, "syntax", "error", "menu needs popover, so a button can open it and Escape or a tap outside closes it", `<ul id="menu" popover s="menu …">`],
-      [1, "syntax", "error", "stack 8 on a menu would show it while it's closed: open, it's a column already", "md:stack 8, for a layout from md up"],
+      [1, "menus", "error", "menu needs popover, so a button can open it and Escape or a tap outside closes it", `<ul id="menu" popover s="menu …">`],
+      [1, "menus", "error", "stack 8 on a menu would show it while it's closed: open, it's a column already", "md:stack 8, for a layout from md up"],
       [2, "syntax", "error", "md:menu — a menu can't change by breakpoint; give it a layout there instead", "menu md:row 24"],
       [1, "menus", "warning", "nothing in this file opens this menu", `<button popovertarget="menu" s="button">Menu</button>, and id="menu" on the menu`],
     ]);

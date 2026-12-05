@@ -245,12 +245,12 @@ export function compileHtml(
     const atomItems = items.flatMap((i) => (i.kind === "atom" ? [i] : []));
     if (!atomItems.some((i) => i.atom.prop === "menu" && !i.bp && !i.state)) return undefined;
     if (!attr(el, "popover")) {
-      report([{ message: "menu needs popover, so a button can open it and Escape or a tap outside closes it", suggestion: `<${el.tagName} id="menu" popover s="menu …">` }], at);
+      report([{ message: "menu needs popover, so a button can open it and Escape or a tap outside closes it", suggestion: `<${el.tagName} id="menu" popover s="menu …">` }], at, "menus");
     }
     const base = atomItems.find((i) => !i.bp && !i.state && isDisplay(i.atom.prop));
     if (base) {
       const word = isFlag(base.atom.prop) ? base.atom.prop : `${base.atom.prop} ${base.atom.value}`;
-      report([{ message: `${word} on a menu would show it while it's closed: open, it's a column already`, suggestion: `md:${word}, for a layout from md up` }], at);
+      report([{ message: `${word} on a menu would show it while it's closed: open, it's a column already`, suggestion: `md:${word}, for a layout from md up` }], at, "menus");
     }
     const order = sys.breakpoints.map((b) => b.name);
     const layouts = atomItems.filter((i) => i.bp && isDisplay(i.atom.prop)).sort((x, y) => order.indexOf(x.bp!) - order.indexOf(y.bp!));
