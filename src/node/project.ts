@@ -4,6 +4,7 @@ import { copyFile, mkdir, readFile, readdir, stat, writeFile } from "node:fs/pro
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { compile, expandIncludes, formatOf, hasIncludes, isPartial, type CompileResult, type SourceFile } from "../compiler/index.js";
+import { isJs, jsxInJs } from "../compiler/formats.js";
 import type { KerfConfig } from "../config/index.js";
 import type { Diagnostic } from "../diagnostics.js";
 
@@ -151,12 +152,17 @@ export async function runProject(
 
   const files = await walk(paths.input);
   const rel = (f: string) => relative(paths.input, f).split(sep).join("/");
+  // .js and .mjs that use s= in JSX (a Next.js app's components) are
+  // compiled; other JavaScript is copied as it is.
+  const jsx = new Set<string>();
+  for (const f of files) if (isJs(f) && jsxInJs(await read(f))) jsx.add(f);
+  const format = (f: string) => formatOf(f) ?? (jsx.has(f) ? "jsx" : undefined);
   // HTML in folders starting with "_" is layouts and partials: used by
   // pages, not built on its own.
-  const partial = (f: string) => formatOf(f) === "html" && isPartial(rel(f));
-  const compiled = files.filter((f) => formatOf(f) !== undefined && !partial(f));
-  const other = files.filter((f) => formatOf(f) === undefined);
-  const html = compiled.filter((f) => formatOf(f) === "html").length;
+  const partial = (f: string) => format(f) === "html" && isPartial(rel(f));
+  const compiled = files.filter((f) => format(f) !== undefined && !partial(f));
+  const other = files.filter((f) => format(f) === undefined);
+  const html = compiled.filter((f) => format(f) === "html").length;
   const partials = new Map<string, { source: string; file: string }>();
   for (const f of files.filter(partial)) partials.set(rel(f), { source: await read(f), file: display(cwd, f) });
 

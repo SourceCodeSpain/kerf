@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { compile, formatOf } from "../compiler/index.js";
+import { compile } from "../compiler/index.js";
+import { formatOfSource } from "../compiler/formats.js";
 import { buildSystem, type System } from "../compiler/system.js";
 import type { Diagnostic } from "../diagnostics.js";
 import { CONFIG_FILES, ProjectError, display, loadConfig, projectPaths, runProject, type LoadedConfig } from "../node/project.js";
@@ -196,7 +197,7 @@ export class Server {
         if (!inProject || inInput) continue;
         const path = display(pr.root, abs);
         const css = abs.toLowerCase().endsWith(".css");
-        if (!css && !formatOf(abs)) continue;
+        if (!css && !formatOfSource(abs, text)) continue;
         const r = css
           ? compile(pr.loaded.config, [], display(pr.root, pr.loaded.path), [{ path, source: text }])
           : compile(pr.loaded.config, [{ path, source: text }], display(pr.root, pr.loaded.path));

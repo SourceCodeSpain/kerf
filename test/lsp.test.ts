@@ -273,6 +273,19 @@ describe("server", () => {
     expect(diagnosticsFor(uri("app/Card.jsx"))!.diagnostics.map((x) => x.message)).toEqual(["pad 13 — not in space scale → nearest: 12 or 16"]);
   });
 
+  test(".js files are checked when they use s= in JSX", async () => {
+    await mkdir(join(root, "app"));
+    const open = async (p: string, text: string) => {
+      await server.handle({ jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri: uri(p), text } } });
+      await settle();
+      return diagnosticsFor(uri(p))?.diagnostics.map((x) => x.message);
+    };
+    expect(await open("app/page.js", `export default () => <div s="pad 13" />;\n`)).toEqual(["pad 13 — not in space scale → nearest: 12 or 16"]);
+    expect(await open("app/util.js", `export const html = '<div s="pad 13">';\n`)).toBeUndefined();
+    await writeFile(join(root, "src/widget.mjs"), "");
+    expect(await open("src/widget.mjs", `export const W = () => <p s="pdd 4">x</p>;\n`)).toEqual([`unknown "pdd" → try pad`]);
+  });
+
   test("a broken config is reported on the config file", async () => {
     await writeFile(join(root, "kerf.config.js"), `export default { brand: {} };\n`);
     await server.handle({ jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri: uri("src/index.html"), text: "<p>x</p>" } } });

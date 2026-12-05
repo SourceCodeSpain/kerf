@@ -1,7 +1,7 @@
 import type { KerfConfig } from "../config/index.js";
 import type { Diagnostic } from "../diagnostics.js";
 import { buildCss, cssVars, emptyUsage } from "./css.js";
-import { formatOf } from "./formats.js";
+import { formatOf, formatOfSource } from "./formats.js";
 import { compileHtml, type Locate } from "./html.js";
 import { buildSystem } from "./system.js";
 import { checkStylesheet } from "./stylesheet.js";
@@ -48,7 +48,7 @@ export function compile(
 
   const usage = emptyUsage();
   const out = files.map((f) => {
-    const r = compileHtml(f.source, f.path, system, usage, formatOf(f.path) ?? "html", f.locate);
+    const r = compileHtml(f.source, f.path, system, usage, formatOfSource(f.path, f.source) ?? "html", f.locate);
     diagnostics.push(...(f.diagnostics ?? []), ...r.diagnostics);
     return { path: f.path, html: r.html };
   });

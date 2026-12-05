@@ -122,6 +122,21 @@ describe("kerf check / build", () => {
     expect(err.at(-1)).toContain("1 HTML file, 1 error");
   });
 
+  test(".js and .mjs that use s= in JSX are checked and built; other JavaScript is copied as it is", async () => {
+    const util = `export const html = '<p s="pad 13">';\n`;
+    await project(`{ brand: { hue: 250 }, input: "app", outDir: "out" }`, {
+      "app/page.js": `export default function Page() {\n  return <main s="stack 16 pad 13">Hi</main>;\n}\n`,
+      "app/util.js": util,
+    });
+    expect(await kerf("check")).toBe(1);
+    expect(err.join("\n")).toContain("✗ app/page.js:2  pad 13 — not in space scale → nearest: 12 or 16");
+    expect(err.join("\n")).not.toContain("util.js");
+    await writeFile(join(cwd, "app/page.js"), `export default () => <main s="stack 16">Hi</main>;\n`);
+    expect(await kerf("build")).toBe(0);
+    expect(await read("out/page.js")).toBe(`export default () => <main className="k-stack-16">Hi</main>;\n`);
+    expect(await read("out/util.js")).toBe(util);
+  });
+
   test("--json prints one result an agent can read", async () => {
     await project(undefined, { "src/a.html": bad });
     expect(await kerf("check", "--json")).toBe(1);
