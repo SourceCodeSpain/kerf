@@ -412,6 +412,27 @@ export function propsToAtoms(props: ComponentProps): Array<[Prop, unknown]> {
   ]);
 }
 
+/** Utilities a recipe can't take: Kerf writes what they need around them (the open menu, prose's children, a skip link on focus) only for s=. */
+const NOT_IN_RECIPES = new Set<string>(["menu", "prose", "visually-hidden"]);
+/** Keys a recipe can take: the utilities, and radius. */
+const RECIPE_KEYS = [...PROPS.filter((p) => !NOT_IN_RECIPES.has(p)), "radius"];
+
+/** A recipe key Kerf would otherwise ignore: unknown, with a prefix, or s=-only. */
+function recipeKeyProblem(component: string, key: string, value: unknown): Problem | undefined {
+  if (RECIPE_KEYS.includes(key)) return undefined;
+  const colon = key.indexOf(":");
+  const word = (k: string) => (value === true || value === "" ? k : `${k} ${value}`);
+  const inS = (k: string) => `s="${component} ${word(k)}"`;
+  if (colon > 0) {
+    const prefix = key.slice(0, colon);
+    const prop = key.slice(colon + 1);
+    const what = prefix === HOVER ? "hover:" : "a breakpoint";
+    return { message: `"${key}": recipes can't take ${what}`, suggestion: RECIPE_KEYS.includes(prop) ? inS(key) : undefined };
+  }
+  if (NOT_IN_RECIPES.has(key)) return { message: `"${key}" only works in s=, not in a recipe`, suggestion: inS(key) };
+  return { message: `unknown "${key}"`, suggestion: closest(key, RECIPE_KEYS) };
+}
+
 /**
  * Resolve config into a system and check everything that can be checked
  * without markup: colour references and implied contrast pairs, the text
@@ -491,6 +512,11 @@ export function buildSystem(
       ...Object.entries(def.variants ?? {}),
     ];
     for (const [part, props] of parts) {
+      const at = part === "base" ? where : `${where}.variants.${part}`;
+      for (const [key, value] of Object.entries(props)) {
+        const p = recipeKeyProblem(name, key, value);
+        if (p) diagnostics.push(err(`${at} — ${p.message}`, p.suggestion));
+      }
       for (const [prop, value] of propsToAtoms(props)) {
         const r = validateAtom(prop, value, system);
         if (isProblem(r)) {

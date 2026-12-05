@@ -243,6 +243,41 @@ describe("component recipes in config", () => {
     expect(r.files).toEqual([]);
   });
 
+  test("unknown keys, breakpoints, hover: and s=-only words in a recipe are errors", () => {
+    const r = compile(
+      {
+        brand: { hue: 250 },
+        components: {
+          chip: {
+            base: { pad: 8, bogus: 3, padd: 16, "md:pad": 16, "hover:shadow": 2, round: "full", shadow: 1 } as never,
+            variants: { nav: { menu: true, "lg:row": 8 } as never },
+          },
+        },
+      },
+      [],
+    );
+    expect(r.diagnostics.map((d) => [d.rule, d.message, d.suggestion])).toEqual([
+      ["config", 'components.chip — unknown "bogus"', undefined],
+      ["config", 'components.chip — unknown "padd"', "pad"],
+      ["config", 'components.chip — "md:pad": recipes can\'t take a breakpoint', 's="chip md:pad 16"'],
+      ["config", 'components.chip — "hover:shadow": recipes can\'t take hover:', 's="chip hover:shadow 2"'],
+      ["config", 'components.chip.variants.nav — "menu" only works in s=, not in a recipe', 's="chip menu"'],
+      ["config", 'components.chip.variants.nav — "lg:row": recipes can\'t take a breakpoint', 's="chip lg:row 8"'],
+    ]);
+    expect(r.ok).toBe(false);
+  });
+
+  test("every utility but menu, prose and visually-hidden works in a recipe", () => {
+    const r = compile(
+      { brand: { hue: 250 }, components: { thumb: { base: { ratio: "16:9", cover: true, round: "full", shadow: 2, "no-underline": true, hide: true } } } },
+      [{ path: "a.html", source: `<html lang="en"><img s="thumb" src="a.png" alt="A" width="16" height="9"></html>` }],
+    );
+    expect(r.diagnostics).toEqual([]);
+    expect(r.css).toContain("aspect-ratio: 16 / 9;\n  object-fit: cover;");
+    expect(r.css).toContain("box-shadow: var(--k-shadow-2)");
+    expect(r.css).toContain("border-radius: 9999px");
+  });
+
   test("the default components pass every check for every hue", () => {
     for (let hue = 0; hue < 360; hue += 10) {
       expect(compile({ brand: { hue } }, []).diagnostics, `hue ${hue}`).toEqual([]);

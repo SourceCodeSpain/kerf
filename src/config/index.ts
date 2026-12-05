@@ -52,7 +52,23 @@ export interface ComponentProps {
   sticky?: boolean;
   /** The monospace font. */
   mono?: boolean;
-  /** Use the brand radius. */
+  /** No underline, for links that stand on their own (not links in a sentence). */
+  "no-underline"?: boolean;
+  /** A fixed shape, width:height, e.g. "16:9". */
+  ratio?: string;
+  /** Fill the shape (`ratio`) with the image or video, cropping it. */
+  cover?: boolean;
+  /** Fit the image or video inside the shape (`ratio`). */
+  contain?: boolean;
+  /** Rounded corners: true for the brand radius, "full" for a circle or pill. */
+  round?: true | "brand" | "full";
+  /** A shadow, 1 (a hint of lift) to 3 (a panel floating over the page). */
+  shadow?: 1 | 2 | 3;
+  /** Back to the element's own display. */
+  show?: boolean;
+  /** Hidden (display: none). */
+  hide?: boolean;
+  /** Use the brand radius (the same as `round: true`). */
   radius?: boolean;
 }
 
