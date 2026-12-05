@@ -367,6 +367,19 @@ export function compileHtml(
       else if (item.bp) atBreakpoints.push({ atom: item.atom, bp: item.bp });
       else atoms.set(item.atom.prop, item.atom);
     }
+    // stack and row set the gap themselves, and their rule comes after gap's,
+    // so a gap at the same breakpoint would be ignored.
+    for (const [key, gap] of seen) {
+      const [at, prop] = key.split(":") as [string, string];
+      if (prop !== "gap") continue;
+      const layout = seen.get(`${at}:stack`) ?? seen.get(`${at}:row`);
+      if (!layout) continue;
+      const p = at ? `${at}:` : "";
+      report([{
+        message: `${p}gap ${gap.value} with ${p}${layout.prop} ${layout.value} — ${layout.prop} already sets the gap`,
+        suggestion: `${p}${layout.prop} ${gap.value}`,
+      }], line);
+    }
     // show is display: revert, so on an element that is also a stack/row/grid
     // it would undo that layout. The layout itself already shows the element.
     const show = items.find((i) => i.kind === "atom" && i.atom.prop === "show") as

@@ -320,6 +320,18 @@ describe("responsive breakpoints", () => {
     expect(one(`<p s="md:pad 8 md:pad 16">a</p>`).diagnostics.map((d) => d.message)).toEqual(["md:pad set twice (8 and 16)"]);
   });
 
+  test("gap with stack or row at the same breakpoint: the layout sets the gap", () => {
+    const found = (s: string) => one(`<div s="${s}">a</div>`).diagnostics.map((d) => [d.rule, d.message, d.suggestion]);
+    expect(found("stack 16 gap 24")).toEqual([["syntax", "gap 24 with stack 16 — stack already sets the gap", "stack 24"]]);
+    expect(found("gap 8 row 16")).toEqual([["syntax", "gap 8 with row 16 — row already sets the gap", "row 8"]]);
+    expect(found("md:stack 16 md:gap 24")).toEqual([["syntax", "md:gap 24 with md:stack 16 — stack already sets the gap", "md:stack 24"]]);
+    expect(found("stack 16 md:grid 3 md:gap 24")).toEqual([]);
+    expect(found("stack 16 md:gap 24")).toEqual([]);
+    expect(found("md:stack 16 gap 24")).toEqual([]);
+    expect(found("grid 3 gap 24")).toEqual([]);
+    expect(one(`<div class="k-stack-16 k-gap-24">a</div>`).diagnostics.map((d) => d.message)).toEqual(["gap 24 with stack 16 — stack already sets the gap"]);
+  });
+
   test("hand-written k-<bp>- classes", () => {
     const r = one(`<p class="k-md-pad-16 k-md-bg-accent k-mdd-pad-16">a</p>`);
     expect(r.diagnostics.map((d) => [d.message, d.suggestion])).toEqual([

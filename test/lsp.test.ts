@@ -131,6 +131,18 @@ describe("locating a diagnostic on its line", () => {
     expect([kw.slice(b.start, b.end), b.fixes.map((f) => f.text)]).toEqual(["align top", ["align start"]]);
   });
 
+  test("gap with stack: one fix drops the gap and moves its value to the stack", () => {
+    const line = `<div s="pad 8 stack 16 md:grid 3 gap 24">`;
+    const r = locate(line, { message: "gap 24 with stack 16 — stack already sets the gap", suggestion: "stack 24" });
+    expect(line.slice(r.start, r.end)).toBe("gap 24");
+    expect(r.fixes.map((f) => [f.title, line.slice(0, f.start) + f.text + line.slice(f.end)])).toEqual([
+      ["Change to stack 24", `<div s="pad 8 stack 24 md:grid 3">`],
+    ]);
+    const bp = `<div s="md:row 8 md:gap 16">`;
+    const b = locate(bp, { message: "md:gap 16 with md:row 8 — row already sets the gap", suggestion: "md:row 16" });
+    expect(bp.slice(0, b.fixes[0]!.start) + b.fixes[0]!.text + bp.slice(b.fixes[0]!.end)).toBe(`<div s="md:row 16">`);
+  });
+
   const apply = (line: string, f: { start: number; end: number; text: string }) => line.slice(0, f.start) + f.text + line.slice(f.end);
 
   test("contrast: swaps the text colour written on the element, or adds one", () => {

@@ -73,6 +73,19 @@ export function locate(line: string, d: Pick<Diagnostic, "message" | "suggestion
   const at = q && findIn(line, q.literal);
   if (q && at) return { ...at, fixes: replacements(q.literal, q.prop, d.suggestion).map((r) => change(at, r)) };
 
+  // gap 24 with stack 16 → stack 24: the gap goes, the stack takes its value.
+  const gap = /^((?:\S+:)?gap \d+) with ((?:\S+:)?(?:stack|row) \d+) — /.exec(d.message);
+  if (gap && d.suggestion && isWords(d.suggestion)) {
+    const token = (w: string) => new RegExp(`(?<!\\S)${escape(w)}(?!\\S)`);
+    for (const s of sValuesIn(line)) {
+      const g = token(gap[1]!).exec(s.value);
+      if (!g || !token(gap[2]!).test(s.value)) continue;
+      const text = s.value.replace(token(gap[1]!), "").replace(token(gap[2]!), d.suggestion).replace(/\s+/g, " ").trim();
+      const fix = { title: `Change to ${d.suggestion}`, start: s.start, end: s.start + s.value.length, text };
+      return { start: s.start + g.index, end: s.start + g.index + g[0].length, fixes: [fix] };
+    }
+  }
+
   // unknown breakpoint "mdd" → md:row: the token with that prefix.
   const bp = /^unknown breakpoint "([^"]+)"/.exec(d.message);
   const token = bp && findIn(line, new RegExp(`(?<!\\S)${escape(bp[1]!)}:\\S*`));
