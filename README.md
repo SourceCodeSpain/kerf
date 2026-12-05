@@ -40,7 +40,9 @@ kerf init
 kerf build --live
 ```
 
-It goes in `~/.kerf/bin`, which the script adds to your PATH; run it again to update. Set `KERF_VERSION=0.7.1` for a version, or download the archives from [GitHub releases](https://github.com/SourceCodeSpain/kerf/releases) (with `SHA256SUMS`). Binaries: Linux x64 and arm64 (glibc, and musl for Alpine, which needs `apk add libstdc++ libgcc`), macOS Apple Silicon and Intel, Windows x64. The Vite, Next.js and PostCSS plugins need the npm package.
+Or `brew install sourcecodespain/kerf/kerf` ([tap](https://github.com/SourceCodeSpain/homebrew-kerf)), or with Scoop: `scoop bucket add kerf https://github.com/SourceCodeSpain/scoop-kerf` then `scoop install kerf/kerf`.
+
+The install script puts it in `~/.kerf/bin`, which the script adds to your PATH; run it again to update. Set `KERF_VERSION=0.7.1` for a version, or download the archives from [GitHub releases](https://github.com/SourceCodeSpain/kerf/releases) (with `SHA256SUMS`). Binaries: Linux x64 and arm64 (glibc, and musl for Alpine, which needs `apk add libstdc++ libgcc`), macOS Apple Silicon and Intel, Windows x64. The Vite, Next.js and PostCSS plugins need the npm package.
 
 With `--live`, pages served by your own server (PHP, Laravel, a static server) connect to Kerf on `localhost:35729` (`--port` to change it): when only CSS changed the stylesheets are swapped without a reload, when the markup changed the page reloads, and a failed build shows its errors in the page. The script tag is only added while `--live` runs, and removed when you stop it. Vite and Next.js have their own hot reload.
 
