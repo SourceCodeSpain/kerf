@@ -84,21 +84,20 @@ jobs:
       - run: node scripts/standalone.mjs ${{ matrix.target }}
       - run: node scripts/smoke.mjs standalone/${{ matrix.target }}/kerf${{ startsWith(matrix.target, 'windows') && '.exe' || '' }}
       # The install scripts, against the binary just built (served locally, as a release would be).
-      - name: Install script
+      - name: Install scripts
         shell: bash
         run: |
           cd standalone
           node -e 'const fs=require("fs"),c=require("crypto");fs.writeFileSync("SHA256SUMS",fs.readdirSync(".").filter(f=>/^kerf-.*\.(tar\.gz|zip)$/.test(f)).map(f=>c.createHash("sha256").update(fs.readFileSync(f)).digest("hex")+"  "+f+"\n").join(""))'
-          python3 -m http.server 8798 >/dev/null 2>&1 &
-          sleep 2
-          echo "KERF_DOWNLOAD_BASE=http://localhost:8798" >> "$GITHUB_ENV"
-      - name: install.sh
-        if: runner.os != 'Windows'
-        run: sh install.sh && ~/.kerf/bin/kerf --version
-      - name: install.ps1
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          ./install.ps1
-          & "$env:USERPROFILE\.kerf\bin\kerf.exe" --version
-          if (-not ([Environment]::GetEnvironmentVariable("Path", "User") -split ";" -contains "$env:USERPROFILE\.kerf\bin")) { throw "not on PATH" }
+          node -e 'require("http").createServer((q,r)=>require("fs").createReadStream("."+q.url).on("error",()=>r.writeHead(404).end()).pipe(r)).listen(8798,"127.0.0.1")' &
+          curl -fsS --retry 20 --retry-delay 1 --retry-all-errors -o /dev/null http://127.0.0.1:8798/SHA256SUMS
+          cd ..
+          export KERF_DOWNLOAD_BASE=http://127.0.0.1:8798
+          if [ "$RUNNER_OS" = Windows ]; then
+            pwsh -NoProfile -File install.ps1
+            "$USERPROFILE/.kerf/bin/kerf.exe" --version
+            pwsh -NoProfile -Command 'if (-not ([Environment]::GetEnvironmentVariable("Path", "User") -split ";" -contains "$env:USERPROFILE\.kerf\bin")) { throw "not on PATH" }'
+          else
+            sh install.sh
+            ~/.kerf/bin/kerf --version
+          fi

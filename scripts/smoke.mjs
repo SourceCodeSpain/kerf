@@ -82,8 +82,8 @@ try {
       step("--live adds the script", page().includes("/__kerf/live.js"), log);
       if (process.platform === "win32") {
         clearTimeout(timer);
-        p.kill();
-        return done();
+        p.on("exit", () => done());
+        return p.kill();
       }
       p.on("exit", () => {
         clearTimeout(timer);
@@ -94,5 +94,5 @@ try {
     }, 50);
   });
 } finally {
-  rmSync(cwd, { recursive: true, force: true });
+  rmSync(cwd, { recursive: true, force: true, maxRetries: 10 });
 }
