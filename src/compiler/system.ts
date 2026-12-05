@@ -26,10 +26,12 @@ export type Weight = keyof typeof WEIGHTS;
  * links that stand on their own, such as a card; not links in a sentence),
  * `menu` (a popover panel of links on small screens, opened by a button with
  * popovertarget; an ordinary layout from the breakpoint that gives it one),
- * `prose` (styles everything inside: content from Markdown or a CMS).
+ * `prose` (styles everything inside: content from Markdown or a CMS),
+ * `tabs` (a row of buttons, then a panel for each: one panel shows at a time
+ * once kerf.js runs, and all of them, one after another, without it).
  */
 export const FLAGS = [
-  "menu", "prose", "screen", "center", "measure", "scroll", "sticky", "grow", "no-shrink",
+  "menu", "prose", "tabs", "screen", "center", "measure", "scroll", "sticky", "grow", "no-shrink",
   "mono", "italic", "uppercase", "truncate", "no-underline", "cover", "contain", "show", "hide", "visually-hidden",
 ] as const;
 export type Flag = (typeof FLAGS)[number];
@@ -127,6 +129,7 @@ export type Prop = Atom["prop"];
 export const PROPS: readonly Prop[] = [
   "menu",
   "prose",
+  "tabs",
   "screen",
   "center",
   "measure",
@@ -437,7 +440,7 @@ export function propsToAtoms(props: ComponentProps): Array<[Prop, unknown]> {
 }
 
 /** Utilities a recipe can't take: Kerf writes what they need around them (the open menu, prose's children, a skip link on focus) only for s=. */
-const NOT_IN_RECIPES = new Set<string>(["menu", "prose", "visually-hidden"]);
+const NOT_IN_RECIPES = new Set<string>(["menu", "prose", "tabs", "visually-hidden"]);
 /** Keys a recipe can take: the utilities, and radius. */
 const RECIPE_KEYS = [...PROPS.filter((p) => !NOT_IN_RECIPES.has(p)), "radius"];
 

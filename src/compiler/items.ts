@@ -161,6 +161,10 @@ export function parseS(value: string, sys: System): Parsed {
         problems.push({ message: `${where}prose — prose can't change by breakpoint: it styles everything inside at every width`, suggestion: "prose" });
         return;
       }
+      if (bp && prop === "tabs") {
+        problems.push({ message: `${where}tabs — tabs can't change by breakpoint`, suggestion: "tabs" });
+        return;
+      }
       if (bp && prop === "menu") {
         problems.push({ message: `${where}menu — a menu can't change by breakpoint; give it a layout there instead`, suggestion: `menu ${bp}:row 24` });
         return;

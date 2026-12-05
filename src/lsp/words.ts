@@ -138,6 +138,7 @@ export interface Completion {
 const FLAG_DETAIL: Record<string, string> = {
   menu: "a popover panel of links; a row from a breakpoint",
   prose: "styles Markdown or CMS content inside",
+  tabs: "a row of buttons, then a panel for each (needs kerf.js)",
   screen: "at least as tall as the viewport",
   center: "centre the content both ways",
   measure: "a readable line length",
@@ -180,7 +181,7 @@ const PROP_DETAIL: Record<string, string> = {
 
 /** Words allowed after a breakpoint prefix: layout, spacing and type; not colours, components, prose or menu. */
 const atBreakpoint = (c: Completion) =>
-  c.kind !== "colour" && c.kind !== "component" && c.kind !== "prefix" && c.label !== "prose" && c.label !== "menu";
+  c.kind !== "colour" && c.kind !== "component" && c.kind !== "prefix" && c.label !== "prose" && c.label !== "menu" && c.label !== "tabs";
 /** Words allowed after hover: colours, round and shadow. */
 const onHover = (c: Completion) => c.kind === "colour" || c.label === "round" || c.label === "shadow";
 

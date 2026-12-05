@@ -190,6 +190,19 @@ describe("kerf check / build", () => {
     expect(existsSync(join(cwd, "dist"))).toBe(false);
   });
 
+  test("build writes kerf.js next to the stylesheet only when a page uses tabs", async () => {
+    const page = (body: string) => `<!doctype html><html lang="en"><head><title>T</title><link rel="stylesheet" href="/kerf.css"><script src="/kerf.js" defer></script></head><body>${body}</body></html>`;
+    await project(undefined, { "src/index.html": page(`<p>Hi</p>`) });
+    expect(await kerf("build")).toBe(0);
+    expect(existsSync(join(cwd, "dist/kerf.js"))).toBe(false);
+    await writeFile(join(cwd, "src/index.html"), page(`<div s="tabs"><div aria-label="Plans"><button>A</button><button>B</button></div><p>a</p><p>b</p></div>`));
+    expect(await kerf("build")).toBe(0);
+    const js = await read("dist/kerf.js");
+    expect(() => new Function(js)).not.toThrow();
+    expect(js).toContain("tablist");
+    expect(await read("dist/index.html")).toMatch(/src="\/kerf\.js\?v=[0-9a-f]{10}"/);
+  });
+
   test("build writes HTML, copies assets, and writes the stylesheet", async () => {
     await project(undefined, { "src/b.html": good, "src/sub/c.html": `<p s="text-muted">x</p>`, "src/img/a.png": "PNG" });
     expect(await kerf("build")).toBe(0);

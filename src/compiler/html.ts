@@ -359,6 +359,39 @@ export function compileHtml(
     }
   };
 
+  /**
+   * tabs: a row of buttons first, then a panel for each. kerf.js wires them
+   * up in the browser, so what's checked here is the shape it needs.
+   */
+  let usesTabs = false;
+  const checkTabs = (el: Element, at: Loc) => {
+    usesTabs = true;
+    const fail = (message: string, suggestion: string, severity: Diagnostic["severity"] = "error") =>
+      diagnostics.push({ rule: "tabs", severity, ...where(at), message, suggestion });
+    const kids = el.childNodes.filter(isElement);
+    // Template code or components may add tabs or panels: count only what's knowable.
+    const code = (n: Node): boolean => {
+      if (isElement(n)) return opaque(n) || n.childNodes.some(code);
+      const loc = (n as { sourceCodeLocation?: { startOffset: number; endOffset: number } | null }).sourceCodeLocation;
+      return !!loc && isCode(loc.startOffset, loc.endOffset);
+    };
+    if (el.childNodes.some(code)) return;
+    const shape = `<div s="tabs"><div aria-label="…"><button>One</button><button>Two</button></div><section>…</section><section>…</section></div>`;
+    const list = kids[0];
+    const buttons = list ? list.childNodes.filter(isElement) : [];
+    if (!list || !buttons.length || buttons.some((b) => b.tagName !== "button")) {
+      fail("tabs needs a row of buttons first, then a panel for each", shape);
+      return;
+    }
+    const panels = kids.length - 1;
+    if (panels !== buttons.length) {
+      fail(`tabs has ${buttons.length} button${buttons.length === 1 ? "" : "s"} and ${panels} panel${panels === 1 ? "" : "s"}: each button shows one panel`, panels < buttons.length ? "a panel for each button, after the row of buttons" : "a button for each panel");
+    }
+    if (!["aria-label", "aria-labelledby"].some((n) => hasValue(list, n))) {
+      fail("the row of tabs has no name: a screen reader announces it as just a tab list", `aria-label="…" on the row of buttons, e.g. aria-label="Billing"`, "warning");
+    }
+  };
+
   const element = (el: Element, ctx: Context): Context => {
     let sAttr = el.attrs.find((a) => a.name === "s");
     const classAttr = el.attrs.find((a) => classNames.includes(a.name));
@@ -570,6 +603,8 @@ export function compileHtml(
         if (d) diagnostics.push({ ...d, ...where(line) });
       }
     }
+
+    if (atoms.has("tabs")) checkTabs(el, line);
 
     // Prose: quotes and captions in text-muted, links in text-link, on this background.
     // Surfaces are covered by the config check.
@@ -888,11 +923,96 @@ export function compileHtml(
     }
   };
 
+  /**
+   * Buttons that open things without JavaScript: popovertarget opens a
+   * popover, command and commandfor open and close dialogs and popovers.
+   * A typo in either, or the wrong kind of target, and the button does nothing.
+   */
+  const checkCommands = () => {
+    const byId = new Map<string, Element>();
+    const buttons: Element[] = [];
+    const walk = (n: Node) => {
+      if (!isElement(n)) {
+        if ("childNodes" in n) n.childNodes.forEach(walk);
+        return;
+      }
+      if (n.tagName === "template") return;
+      const id = attr(n, "id");
+      if (id && !isCodeAttr(n, id) && !byId.has(id.value)) byId.set(id.value, n);
+      if (!opaque(n) && (attr(n, "popovertarget") || attr(n, "command") || attr(n, "commandfor"))) buttons.push(n);
+      n.childNodes.forEach(walk);
+    };
+    walk(root as Node);
+    const DIALOG = ["show-modal", "close", "request-close"];
+    const POPOVER = ["toggle-popover", "show-popover", "hide-popover"];
+    const ACTIONS = ["toggle", "show", "hide"];
+    const isPopover = (el: Element) => !!attr(el, "popover");
+    const knowable = (el: Element | undefined) => !!el && !opaque(el) && !el.attrs.some((a) => a.name.startsWith("_"));
+
+    for (const b of buttons) {
+      const at = b.sourceCodeLocation?.startTag ?? b.sourceCodeLocation;
+      const fail = (message: string, suggestion: string) => diagnostics.push({ rule: "commands", severity: "error", ...where(at), message, suggestion });
+      const pt = attr(b, "popovertarget");
+      if (pt && !isCodeAttr(b, pt)) {
+        const target = byId.get(pt.value);
+        if (knowable(target) && !isPopover(target!)) {
+          fail(`popovertarget="${pt.value}" opens <${target!.tagName} id="${pt.value}">, which has no popover attribute: the button does nothing`, `popover on <${target!.tagName} id="${pt.value}">`);
+        }
+        const action = attr(b, "popovertargetaction");
+        if (action && !isCodeAttr(b, action) && !ACTIONS.includes(action.value)) {
+          fail(`popovertargetaction="${action.value}" isn't one: toggle, show or hide`, `popovertargetaction="${closest(action.value, ACTIONS) ?? "hide"}"`);
+        }
+      }
+      const cmd = attr(b, "command");
+      const cmdFor = attr(b, "commandfor");
+      if ((cmd && isCodeAttr(b, cmd)) || (cmdFor && isCodeAttr(b, cmdFor))) continue;
+      if (cmd && !cmdFor) {
+        fail(`command="${cmd.value}" needs commandfor: the id of what it ${cmd.value.includes("popover") ? "opens or closes" : "acts on"}`, `commandfor="<its id>"`);
+      }
+      if (cmdFor && !cmd) fail(`commandfor="${cmdFor.value}" needs a command`, `command="show-modal" for a dialog, command="toggle-popover" for a popover`);
+      if (!cmd || cmd.value.startsWith("--")) continue;
+      if (![...DIALOG, ...POPOVER].includes(cmd.value)) {
+        fail(`command="${cmd.value}" isn't one: show-modal, close or request-close (dialogs), toggle-popover, show-popover or hide-popover, or your own starting with --`, `command="${closest(cmd.value, [...DIALOG, ...POPOVER]) ?? "show-modal"}"`);
+        continue;
+      }
+      const target = cmdFor && byId.get(cmdFor.value);
+      if (!knowable(target || undefined)) continue;
+      const t = target as Element;
+      if (DIALOG.includes(cmd.value) && t.tagName !== "dialog") {
+        fail(`command="${cmd.value}" works on a <dialog>, and #${cmdFor!.value} is a <${t.tagName}>`, isPopover(t) ? `command="${cmd.value === "show-modal" ? "show-popover" : "hide-popover"}"` : `<dialog id="${cmdFor!.value}">`);
+      } else if (POPOVER.includes(cmd.value) && !isPopover(t)) {
+        fail(`command="${cmd.value}" works on a popover, and <${t.tagName} id="${cmdFor!.value}"> has no popover attribute`, t.tagName === "dialog" ? `command="${cmd.value === "hide-popover" ? "close" : "show-modal"}"` : `popover on <${t.tagName} id="${cmdFor!.value}">`);
+      }
+    }
+  };
+
   visit(root as Node, start);
   checkFields();
   checkNames();
   checkMenus();
   checkIds();
+  checkCommands();
+
+  // A whole page with tabs loads kerf.js, or its tabs never work. A module
+  // script may import it (Vite, a bundler), so a page with one is left alone.
+  if (usesTabs && isDocument && format === "html") {
+    const scripts: Element[] = [];
+    const find = (n: Node) => {
+      if (isElement(n) && n.tagName === "script") scripts.push(n);
+      if ("childNodes" in n) n.childNodes.forEach(find);
+    };
+    find(root as Node);
+    const loads = scripts.some((s) => /(^|\/)kerf\.js(\?|#|$)/.test(attr(s, "src")?.value ?? "") || attr(s, "type")?.value === "module");
+    if (!loads) {
+      diagnostics.push({
+        rule: "tabs",
+        severity: "error",
+        ...where(0),
+        message: "this page has tabs but doesn't load kerf.js: without it the buttons stay hidden and every panel shows",
+        suggestion: `<script src="/kerf.js" defer></script> in the <head>`,
+      });
+    }
+  }
 
   // k- classes written in template code (a PHP variable, a JSX condition, a
   // Vue :class): checked and included in the CSS, without the contrast check,

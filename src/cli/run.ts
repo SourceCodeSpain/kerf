@@ -189,6 +189,12 @@ working around the check. Errors fail the build; warnings should be fixed too.
   happened in words too, not only in colour.
 - A \`<dialog>\` needs \`aria-labelledby\` and a close button
   (\`<form method="dialog"><button>Close</button></form>\`).
+- Open dialogs and popovers without JavaScript: \`<button command="show-modal"
+  commandfor="id">\`, \`<button popovertarget="id">\`. Every for, aria-* id and
+  commandfor must match an id on the page.
+- Tabs: \`<div s="tabs">\`, a row of buttons first (with aria-label), then a
+  panel for each; load \`<script src="/kerf.js" defer></script>\`. One panel
+  open at a time without tabs: \`<details name="faq">\`.
 - Your own CSS goes in a .css file using the variables (\`var(--k-space-16)\`,
   \`var(--k-text-lg)\`, \`var(--k-text-muted)\`); it is checked too.
 

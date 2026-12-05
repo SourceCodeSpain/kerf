@@ -8,6 +8,10 @@ import { isJs, jsxInJs } from "../compiler/formats.js";
 import type { KerfConfig } from "../config/index.js";
 import type { Diagnostic } from "../diagnostics.js";
 import { injectLiveScript } from "./live.js";
+import { KERF_JS } from "../runtime/script.js";
+
+/** kerf.js changes only with Kerf, so its links carry a hash of the script. */
+const JS_VERSION = createHash("sha1").update(KERF_JS).digest("hex").slice(0, 10);
 
 export const CONFIG_FILES = ["kerf.config.js", "kerf.config.mjs"];
 export const DEFAULTS = { input: "src", outDir: "dist", css: "kerf.css" } as const;
@@ -232,7 +236,7 @@ export async function runProject(
     for (const [i, file] of result.files.entries()) {
       const to = target(sources[i]!.abs);
       const html = live ? injectLiveScript(file.html, format(sources[i]!.abs), live) : file.html;
-      const out = versionStylesheetLinks(html, cssName, version);
+      const out = versionStylesheetLinks(versionStylesheetLinks(html, cssName, version), "kerf.js", JS_VERSION, "src");
       // The page without the stylesheet's hash: did its markup change?
       if (cache && cache.get(MARKUP + to) !== html) {
         markupChanged = true;
@@ -248,6 +252,11 @@ export async function runProject(
       if (changed.length > before && !f.toLowerCase().endsWith(".css")) markupChanged = true;
     }
     await put(paths.css, () => writeFile(paths.css, result.css), result.css);
+    // What tabs need in the browser, next to the stylesheet, when a page uses them.
+    if (/\.k-tabs\b/.test(result.css)) {
+      const js = join(dirname(paths.css), "kerf.js");
+      await put(js, () => writeFile(js, KERF_JS), KERF_JS);
+    }
   }
 
   return { result, paths, counts: { html, templates: compiled.length - html, other: other.length }, written, changed, markupChanged };
@@ -259,9 +268,9 @@ export async function runProject(
  * Matches href="kerf.css", "/kerf.css", "../kerf.css", "./css/../kerf.css"…
  * Links that already carry a query or hash are left as written.
  */
-export function versionStylesheetLinks(html: string, cssName: string, version: string): string {
+export function versionStylesheetLinks(html: string, cssName: string, version: string, attr: "href" | "src" = "href"): string {
   const name = cssName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const re = new RegExp(`(\\bhref\\s*=\\s*)(["'])((?:[^"'?#]*/)?${name})\\2`, "gi");
+  const re = new RegExp(`(\\b${attr}\\s*=\\s*)(["'])((?:[^"'?#]*/)?${name})\\2`, "gi");
   return html.replace(re, (_, attr: string, q: string, url: string) => `${attr}${q}${url}?v=${version}${q}`);
 }
 

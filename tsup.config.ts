@@ -7,6 +7,14 @@ export default defineConfig([
     dts: true,
     target: "node20",
   },
+  // In the browser: import "@kerfcss/kerf/tabs" in a bundled app.
+  {
+    entry: { tabs: "src/runtime/auto.ts" },
+    format: ["esm"],
+    dts: true,
+    target: "es2020",
+    platform: "browser",
+  },
   // Next.js and PostCSS load plugins with require() as well as import.
   {
     entry: { next: "src/next.ts", postcss: "src/postcss.ts", loader: "src/loader.ts" },

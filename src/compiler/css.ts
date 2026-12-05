@@ -193,6 +193,9 @@ export function atomDeclarations(a: Atom, sys: System): string[] {
     case "prose":
       // The container itself; what's inside is styled by proseRules.
       return ["overflow-wrap: break-word"];
+    case "tabs":
+      // The container; its tab list and panels are styled by tabsRules.
+      return ["display: block"];
     case "menu":
       // The open panel: full width across the top of the screen, above the
       // page (popover's top layer), scrolling if the links don't fit. Its
@@ -485,6 +488,39 @@ function disclosureRules(sys: System, ring: string): string[] {
 }
 
 /**
+ * Tabs: the first child is the tab list, the rest are panels. Until kerf.js
+ * gives the list role="tablist" it's hidden, so without JavaScript every
+ * panel shows, one after another. The selected tab is underlined in the
+ * text's own colour, so it reads on any background.
+ */
+function tabsRules(sys: System, ring: string): string[] {
+  const t = ":where(.k-tabs > [role=\"tablist\"] > [role=\"tab\"])";
+  return [
+    rule(":where(.k-tabs > :first-child:not([role=\"tablist\"]))", ["display: none"]),
+    rule(":where(.k-tabs > [role=\"tablist\"])", [
+      "display: flex",
+      "flex-wrap: wrap",
+      `border-bottom: 1px solid ${has(sys.theme.roles, "border") ? "var(--k-border)" : "currentColor"}`,
+      "margin-bottom: var(--k-space-16)",
+    ]),
+    rule(t, [
+      "appearance: none",
+      "background: none",
+      "border: 0",
+      "border-bottom: 3px solid transparent",
+      "margin-bottom: -1px",
+      "padding: var(--k-space-8) var(--k-space-16)",
+      `min-height: ${rem(sys.tapTarget)}`,
+      "color: inherit",
+      "font: inherit",
+      "cursor: pointer",
+    ]),
+    rule(`${t}[aria-selected="true"]`, ["border-bottom-color: currentColor"]),
+    rule(`${t}:focus-visible, :where(.k-tabs > [role="tabpanel"]):focus-visible`, [`outline: 2px solid ${ring}`, "outline-offset: 2px"]),
+  ];
+}
+
+/**
  * Dialogs: a raised panel on the page's surface, centred by the browser,
  * never wider than the screen, with a dimmed page behind it when modal.
  */
@@ -663,6 +699,7 @@ export function buildCss(usage: Usage, sys: System): string {
     ...(usesProse ? proseRules(sys) : []),
     ...(usage.disclosures ? disclosureRules(sys, ring) : []),
     ...(usage.dialogs ? dialogRules(sys) : []),
+    ...(usage.atoms.has("k-tabs") ? tabsRules(sys, ring) : []),
   ].filter(Boolean);
 
   // --k-align must not inherit: a row inside an "align start" stack keeps

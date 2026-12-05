@@ -75,7 +75,7 @@ export default withKerf({ /* your Next config */ });
 
 Your own CSS can use the same scales (`var(--k-space-16)`, `var(--k-text-lg)`, `var(--k-text-muted)`), and `.css` files in your project are checked: off-scale spacing, font sizes and raw colours are warnings, with the variable to use.
 
-`menu` turns a list of links into a panel a button opens on phones and a row from a breakpoint up, with the browser's `popover` and no JavaScript.
+`menu` turns a list of links into a panel a button opens on phones and a row from a breakpoint up, with the browser's `popover` and no JavaScript. `tabs` is a row of buttons with a panel for each: the build checks its shape, and `kerf.js` (written next to `kerf.css`, or `import "@kerfcss/kerf/tabs"` in a bundled app) adds the roles, ids and arrow keys screen readers expect. Without JavaScript, every panel shows. Buttons that open dialogs and popovers with `command` and `popovertarget` are checked too: a typo or the wrong kind of target is a build error.
 
 `hover:` changes a colour, `round` or `shadow` on hover and keyboard focus (`s="card hover:shadow 2"`), and its contrast is checked too. Changes ease in over 0.15s, and not at all for people who ask for reduced motion.
 
