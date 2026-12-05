@@ -7,7 +7,7 @@
 - **Completion in `s="…"`**: words, scale values, colour roles (with swatches), component variants and breakpoints, from your own `kerf.config.js`.
 - **CSS on hover**: what an item turns into, exactly as a build writes it, and a role's light and dark colours.
 
-Works in HTML, PHP, Blade, Twig, Nunjucks, Liquid, ERB, EJS, Handlebars, Vue, Svelte, Astro, JSX/TSX and your own `.css` files.
+Works in HTML, PHP, Blade, Twig, Nunjucks, Jinja, Liquid, ERB, EJS, Handlebars, Mustache, Vue, Svelte, Astro, JSX/TSX (and `.js` files with JSX that use `s=`) and your own `.css` files.
 
 ## Requirements
 

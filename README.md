@@ -71,7 +71,7 @@ Images get a shape with `ratio 16:9`, fill it with `cover` or `contain`, and rou
 
 Plain HTML pages can share layouts and partials: `<kerf-layout src="_layouts/base.html">` wraps a page, `<kerf-include src="_partials/footer.html">` drops one in, and links to the current page get `aria-current="page"`.
 
-Works in HTML, PHP, Blade, Twig, Nunjucks, Liquid, ERB, EJS, Handlebars, Vue, Svelte, Astro and JSX/TSX. Node 20 or later.
+Works in HTML, PHP, Blade, Twig, Nunjucks, Jinja, Liquid, ERB, EJS, Handlebars, Mustache, Vue, Svelte, Astro and JSX/TSX (and `.js` or `.mjs` files that use `s=` in JSX). Node 20 or later.
 
 ## Documentation
 

@@ -12,23 +12,36 @@ import { LanguageClient, TransportKind, type LanguageClientOptions, type ServerO
 /** `kerf lsp` arrived in this version. */
 const MIN_VERSION = [0, 5, 0];
 
+/**
+ * Language ids, VS Code's own and those of popular extensions. .phtml is
+ * "php" in VS Code. Files whose language extension isn't installed are
+ * matched by name (PATTERN).
+ */
 const LANGUAGES = [
   "html",
   "php",
   "blade",
   "twig",
   "nunjucks",
+  "jinja",
+  "jinja-html",
   "liquid",
   "erb",
   "ejs",
   "handlebars",
+  "mustache",
   "vue",
   "svelte",
   "astro",
   "javascriptreact",
   "typescriptreact",
+  // .js and .mjs: Kerf checks them when they use s= in JSX.
+  "javascript",
   "css",
 ];
+
+/** Template files by name, whatever language the editor gives them. */
+const PATTERN = "**/*.{njk,jinja,jinja2,liquid,erb,ejs,hbs,handlebars,mustache,twig,blade.php}";
 
 let client: LanguageClient | undefined;
 
@@ -76,7 +89,7 @@ async function start(context: ExtensionContext): Promise<void> {
   const options: LanguageClientOptions = {
     documentSelector: [
       ...LANGUAGES.map((language) => ({ scheme: "file", language })),
-      { scheme: "file", pattern: "**/*.{njk,liquid,erb,ejs,hbs,twig,blade.php}" },
+      { scheme: "file", pattern: PATTERN },
     ],
     synchronize: {
       // A config edit, or a partial or stylesheet changed outside the editor.
