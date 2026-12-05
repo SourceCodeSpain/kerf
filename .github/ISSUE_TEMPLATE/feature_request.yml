@@ -1,0 +1,21 @@
+name: Feature request
+description: Something Kerf should do.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you're trying to do
+      description: The problem first, then the idea. Markup that shows it helps.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How it could work
+      description: What you would write in s= or the config, and what Kerf would do.
+  - type: textarea
+    id: now
+    attributes:
+      label: What you do now
+      description: Workarounds, or how other tools handle it.

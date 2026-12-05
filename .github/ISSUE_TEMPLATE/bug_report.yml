@@ -1,0 +1,45 @@
+name: Bug report
+description: Kerf does something wrong, or reports something it shouldn't.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: markup
+    attributes:
+      label: The s= markup
+      description: The smallest piece of markup that shows it, and your kerf.config.js if it matters.
+      render: html
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: kerf check output
+      description: What `npx kerf check` prints.
+      render: text
+  - type: input
+    id: kerf
+    attributes:
+      label: Kerf version
+      description: "`npx kerf --version`"
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Node version
+      description: "`node --version`"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: macOS 15, Windows 11, Ubuntu 24.04…
+    validations:
+      required: true

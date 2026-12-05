@@ -1,6 +1,8 @@
 # Contributing
 
-Thanks for helping with Kerf.
+Thanks for helping with Kerf. Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+Questions go to [Discussions](https://github.com/SourceCodeSpain/kerf/discussions); bugs and feature requests to [Issues](https://github.com/SourceCodeSpain/kerf/issues/new/choose).
 
 ## Setup
 
