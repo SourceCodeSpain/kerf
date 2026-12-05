@@ -235,6 +235,30 @@ export function atomDeclarations(a: Atom, sys: System): string[] {
       return ["position: sticky", "top: 0", "align-self: start"];
     case "mono":
       return ["font-family: var(--k-font-mono)"];
+    case "grow":
+      // From zero, so in a wrapping row it stays on the line and takes the
+      // space left, instead of wrapping onto a line of its own first.
+      return ["flex: 1 1 0"];
+    case "no-shrink":
+      return ["flex-shrink: 0"];
+    case "italic":
+      return ["font-style: italic"];
+    case "uppercase":
+      // Capitals read tighter: a little space between them helps.
+      return ["text-transform: uppercase", "letter-spacing: 0.04em"];
+    case "text-align":
+      return [`text-align: ${a.value}`];
+    case "truncate":
+      // min-width: 0 lets it shrink inside a row or grid instead of widening it.
+      return ["overflow: hidden", "text-overflow: ellipsis", "white-space: nowrap", "min-width: 0"];
+    case "clamp":
+      return [
+        "display: -webkit-box",
+        "-webkit-box-orient: vertical",
+        `-webkit-line-clamp: ${a.value}`,
+        `line-clamp: ${a.value}`,
+        "overflow: hidden",
+      ];
     case "no-underline":
       return ["text-decoration: none"];
     case "shadow":
@@ -666,7 +690,7 @@ export function buildCss(usage: Usage, sys: System): string {
         ? a.value
         : a.value === true
           ? 0
-          : a.prop === "align" || a.prop === "justify"
+          : a.prop === "align" || a.prop === "justify" || a.prop === "text-align"
             ? (KEYWORD_PROPS[a.prop] as readonly string[]).indexOf(a.value)
           : a.prop === "text"
           ? [...sys.text.keys()].indexOf(a.value)

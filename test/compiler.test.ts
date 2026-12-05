@@ -149,10 +149,12 @@ describe("words that take no number or need a colour", () => {
   });
 
   test("words from other frameworks without a Kerf word name their CSS, not a lookalike", () => {
-    const d = one(`<p s="text-center italic">x</p>`).diagnostics;
+    const d = one(`<p s="text-justify lowercase text-left md:text-right">x</p>`).diagnostics;
     expect(d.map((x) => [x.message, x.suggestion])).toEqual([
-      ['unknown "text-center" — no Kerf word for this yet: write it in your own CSS (text-align: center)', undefined],
-      ['unknown "italic" — no Kerf word for this yet: write it in your own CSS (font-style: italic)', undefined],
+      ['unknown "text-justify" — no Kerf word for this: write it in your own CSS (text-align: justify)', undefined],
+      ['unknown "lowercase" — no Kerf word for this: write it in your own CSS (text-transform: lowercase)', undefined],
+      ['unknown "text-left" — Kerf follows the reading direction (start is left in English)', "text-start"],
+      ['unknown "md:text-right" — Kerf follows the reading direction (start is left in English)', "md:text-end"],
     ]);
   });
 
@@ -169,12 +171,47 @@ describe("words that take no number or need a colour", () => {
   });
 });
 
+describe("text and flex words", () => {
+  test("text-start|center|end, truncate, clamp, italic, uppercase, grow, no-shrink", () => {
+    const r = one(`<div s="row 8"><p s="grow truncate italic md:text-center">a</p><span s="no-shrink uppercase sm">b</span><p s="clamp 3 text-align end">c</p></div>`);
+    expect(r.diagnostics).toEqual([]);
+    expect(r.html).toContain(`class="k-grow k-truncate k-italic k-md-text-align-center"`);
+    expect(r.html).toContain(`class="k-no-shrink k-uppercase k-text-sm"`);
+    expect(r.html).toContain(`class="k-clamp-3 k-text-align-end"`);
+    expect(r.css).toContain(".k-grow {\n  flex: 1 1 0;\n}");
+    expect(r.css).toContain(".k-no-shrink {\n  flex-shrink: 0;\n}");
+    expect(r.css).toContain("text-overflow: ellipsis");
+    expect(r.css).toContain("-webkit-line-clamp: 3;");
+    expect(r.css).toContain("text-align: center");
+    expect(r.css).toContain("font-style: italic");
+    expect(r.css).toContain("text-transform: uppercase");
+  });
+
+  test("clamp takes 1 to 10 lines; hover: can't take them", () => {
+    const d = one(`<p s="clamp 11">a</p><p s="clamp">b</p><p s="hover:italic">c</p>`).diagnostics;
+    expect(d.map((x) => x.message)).toEqual([
+      "clamp needs a number of lines, 1 to 10 (got 11)",
+      "clamp needs a number of lines, 1 to 10",
+      expect.stringContaining("hover: changes colours, corners and shadows only"),
+    ]);
+  });
+
+  test("they work in recipes and as hand-written classes", () => {
+    const r = one(`<a href="/" s="tag">x</a><p class="k-text-align-center k-clamp-2">y</p>`, {
+      brand: { hue: 250 },
+      components: { tag: { base: { uppercase: true, "text-align": "center", truncate: true, clamp: 2, grow: true, "no-shrink": true, italic: true } } },
+    });
+    expect(r.diagnostics).toEqual([]);
+    expect(r.css).toMatch(/\.k-tag \{[^}]*text-transform: uppercase;[^}]*\}/);
+  });
+});
+
 describe("layout flags: screen and center", () => {
   test("take no value, become k-screen / k-center, and work as hand-written classes", () => {
     const r = one(`<body s="screen center">\n<main class="k-center">x</main>\n<p s="screen 16">y</p>\n</body>`);
     expect(r.html).toContain(`<body class="k-screen k-center">`);
     expect(r.diagnostics.map((d) => [d.line, d.message])).toEqual([
-      [3, "16 — a number needs a property before it (pad, pad-x, pad-y, pad-t, pad-b, gap, stack, row, max, grid, span, shadow)"],
+      [3, "16 — a number needs a property before it (pad, pad-x, pad-y, pad-t, pad-b, gap, stack, row, max, grid, span, clamp, shadow)"],
     ]);
     expect(r.css).toContain(".k-screen {\n  min-height: 100vh;\n  min-height: 100dvh;\n}");
     expect(r.css).toContain(".k-center {\n  display: grid;\n  place-items: center;\n}");

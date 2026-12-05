@@ -176,8 +176,10 @@ working around the check. Errors fail the build; warnings should be fixed too.
   off-scale value (\`pad 13\`) is an error. Colours are roles (\`text-muted\`,
   \`bg-accent\`), never hex.
 - Don't write inline styles or hand-written \`k-\` classes; use \`s=\`.
-- Layout: \`stack N\`, \`row N\`, \`grid N\`, \`max N\`, \`align\`, \`justify\`;
-  breakpoints as prefixes (\`md:row 24\`), phones first.
+- Layout: \`stack N\`, \`row N\`, \`grid N\`, \`max N\`, \`align\`, \`justify\`,
+  \`grow\`; breakpoints as prefixes (\`md:row 24\`), phones first.
+- Text: \`text-start|text-center|text-end\` (no text-left: they follow the
+  reading direction), \`italic\`, \`uppercase\`, \`truncate\`, \`clamp 3\`.
 - Images need \`alt\`, \`width\` and \`height\`; \`ratio 16:9 cover round\` shapes them.
 - Links and buttons need a name; form fields need a label; pages need \`lang\`.
 - \`hover:\` changes colours, corners and shadows only. \`menu\` makes a phone

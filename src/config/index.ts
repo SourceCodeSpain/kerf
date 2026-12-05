@@ -31,6 +31,10 @@ export interface ComponentProps {
   grid?: number;
   /** Columns this item spans in a grid. */
   span?: number;
+  /** Take the free space in a row (flex-grow). */
+  grow?: boolean;
+  /** Keep its size when a row is short of space (flex-shrink: 0). */
+  "no-shrink"?: boolean;
   /** Cross-axis alignment of the children. */
   align?: "start" | "center" | "end" | "stretch" | "baseline";
   /** Main-axis distribution of the children. */
@@ -38,6 +42,16 @@ export interface ComponentProps {
   /** A text step name, e.g. "sm". */
   text?: string;
   weight?: "normal" | "medium" | "semibold" | "bold";
+  /** Italic text. */
+  italic?: boolean;
+  /** Capital letters. */
+  uppercase?: boolean;
+  /** Text alignment, following the reading direction: start, center or end. */
+  "text-align"?: "start" | "center" | "end";
+  /** One line, cut off with an ellipsis. */
+  truncate?: boolean;
+  /** At most this many lines (1 to 10), cut off with an ellipsis. */
+  clamp?: number;
   /** Colour role for text. */
   fg?: string;
   /** Colour role for the background. */

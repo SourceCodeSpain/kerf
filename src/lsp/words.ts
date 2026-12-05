@@ -12,6 +12,7 @@ import {
   SHADOWS,
   SPACE_PROPS,
   WEIGHTS,
+  TEXT_ALIGN,
   isKeywordProp,
   type System,
 } from "../compiler/system.js";
@@ -143,6 +144,11 @@ const FLAG_DETAIL: Record<string, string> = {
   scroll: "scroll sideways inside, not the page",
   sticky: "stays in view while the page scrolls",
   mono: "the monospace font",
+  grow: "take the free space in a row",
+  "no-shrink": "keep its size in a row short of space",
+  italic: "italic text",
+  uppercase: "capital letters",
+  truncate: "one line, cut off with …",
   "no-underline": "no underline (not for links in a sentence)",
   cover: "fill the shape, cropping",
   contain: "show all of it inside the shape",
@@ -164,6 +170,8 @@ const PROP_DETAIL: Record<string, string> = {
   span: "across columns",
   max: "at most this wide, centred",
   shadow: "a shadow: 1, 2 or 3",
+  clamp: "at most this many lines, cut off with …",
+  "text-align": "text alignment: start, center, end",
   align: "line children up across the layout",
   justify: "spread children along the layout",
   ratio: "a fixed shape (aspect ratio)",
@@ -192,6 +200,7 @@ function words(sys: System): Completion[] {
   out.push({ label: "round", kind: "word", detail: PROP_DETAIL.round, rank: 2 });
   for (const [name, step] of sys.text) out.push({ label: name, kind: "word", detail: `text size, ${step.px}px`, rank: 3 });
   for (const [name, w] of Object.entries(WEIGHTS)) out.push({ label: name, kind: "word", detail: `weight ${w}`, rank: 3 });
+  for (const a of TEXT_ALIGN) out.push({ label: `text-${a}`, kind: "word", detail: `text-align: ${a}`, rank: 3 });
   const roles = Object.keys(sys.theme.roles);
   const colour = (label: string, role: string, what: string) => {
     const hex = roleHex(sys, role);

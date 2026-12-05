@@ -28,7 +28,10 @@ export type Weight = keyof typeof WEIGHTS;
  * popovertarget; an ordinary layout from the breakpoint that gives it one),
  * `prose` (styles everything inside: content from Markdown or a CMS).
  */
-export const FLAGS = ["menu", "prose", "screen", "center", "measure", "scroll", "sticky", "mono", "no-underline", "cover", "contain", "show", "hide", "visually-hidden"] as const;
+export const FLAGS = [
+  "menu", "prose", "screen", "center", "measure", "scroll", "sticky", "grow", "no-shrink",
+  "mono", "italic", "uppercase", "truncate", "no-underline", "cover", "contain", "show", "hide", "visually-hidden",
+] as const;
 export type Flag = (typeof FLAGS)[number];
 export const isFlag = (p: string): p is Flag => (FLAGS as readonly string[]).includes(p);
 
@@ -37,11 +40,14 @@ export const MAX_COLUMNS = 12;
 export const GRID_PROPS = ["grid", "span"] as const;
 export type GridProp = (typeof GRID_PROPS)[number];
 
+/** `clamp 3`: at most this many lines, then an ellipsis. */
+export const MAX_CLAMP = 10;
+
 /** `shadow 1` (a hint of lift) to `shadow 3` (a panel floating over the page). */
 export const SHADOWS = [1, 2, 3] as const;
 
 /** Props that take a number: spacing, widths (`max 1024`), grid columns and shadows. */
-export const NUMBER_PROPS = [...SPACE_PROPS, "max", ...GRID_PROPS, "shadow"] as const;
+export const NUMBER_PROPS = [...SPACE_PROPS, "max", ...GRID_PROPS, "clamp", "shadow"] as const;
 export type NumberProp = (typeof NUMBER_PROPS)[number];
 
 /** Words that set display: on a menu they only belong at a breakpoint. */
@@ -51,10 +57,12 @@ export const DISPLAY_PROPS = ["stack", "row", "grid", "center", "show"] as const
 export const ALIGN = ["start", "center", "end", "stretch", "baseline"] as const;
 /** Main-axis distribution (justify-content). */
 export const JUSTIFY = ["start", "center", "end", "between"] as const;
+/** Text alignment, following the reading direction (start is left in English). */
+export const TEXT_ALIGN = ["start", "center", "end"] as const;
 export type Align = (typeof ALIGN)[number];
 export type Justify = (typeof JUSTIFY)[number];
 /** Props that take a word: "align start", "justify between". */
-export const KEYWORD_PROPS = { align: ALIGN, justify: JUSTIFY } as const;
+export const KEYWORD_PROPS = { align: ALIGN, justify: JUSTIFY, "text-align": TEXT_ALIGN } as const;
 export type KeywordProp = keyof typeof KEYWORD_PROPS;
 export const isKeywordProp = (p: string): p is KeywordProp => has(KEYWORD_PROPS, p);
 
@@ -102,6 +110,8 @@ export type Atom =
   | { prop: SpaceProp | GridProp | "max"; value: number }
   | { prop: "align"; value: Align }
   | { prop: "justify"; value: Justify }
+  | { prop: "text-align"; value: (typeof TEXT_ALIGN)[number] }
+  | { prop: "clamp"; value: number }
   | { prop: "text"; value: string }
   | { prop: "weight"; value: Weight }
   | { prop: ColourProp; value: string }
@@ -125,11 +135,18 @@ export const PROPS: readonly Prop[] = [
   "max",
   ...SPACE_PROPS,
   ...GRID_PROPS,
+  "grow",
+  "no-shrink",
   "align",
   "justify",
   "text",
   "weight",
   "mono",
+  "italic",
+  "uppercase",
+  "text-align",
+  "truncate",
+  "clamp",
   "no-underline",
   "fg",
   "bg",
@@ -328,6 +345,13 @@ export function validateAtom(prop: Prop, value: unknown, sys: System): Atom | Pr
       return { message: `${prop} needs a number of ${what}, 1 to ${MAX_COLUMNS}${value === undefined ? "" : ` (got ${value})`}` };
     }
     return { prop: prop as GridProp, value: n };
+  }
+  if (prop === "clamp") {
+    const n = typeof value === "number" ? value : Number(value);
+    if (value === undefined || value === "" || !Number.isInteger(n) || n < 1 || n > MAX_CLAMP) {
+      return { message: `clamp needs a number of lines, 1 to ${MAX_CLAMP}${value === undefined ? "" : ` (got ${value})`}`, suggestion: value === undefined ? "clamp 3" : undefined };
+    }
+    return { prop, value: n };
   }
   if (isKeywordProp(prop)) {
     const allowed: readonly string[] = KEYWORD_PROPS[prop];

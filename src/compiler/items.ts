@@ -6,6 +6,8 @@ import {
   HOVER_PROPS,
   KEYWORD_PROPS,
   MAX_COLUMNS,
+  MAX_CLAMP,
+  TEXT_ALIGN,
   NUMBER_PROPS,
   PROPS,
   RATIO,
@@ -36,6 +38,7 @@ export interface Parsed {
 }
 
 /** Props followed by a number: pad 16, max 1024, grid 3. */
+const TEXT_ALIGN_WORD = /^text-(start|center|end)$/;
 const isNumberProp = (t: string) => (NUMBER_PROPS as readonly string[]).includes(t);
 const isNumber = (t: string) => /^-?\d+(\.\d+)?$/.test(t);
 
@@ -55,6 +58,7 @@ function vocabulary(sys: System, component?: string): string[] {
     "round",
     ...sys.text.keys(),
     ...Object.keys(WEIGHTS),
+    ...TEXT_ALIGN.map((a) => `text-${a}`),
     ...roles,
     ...roles.map((r) => `bg-${r}`),
     ...roles.map((r) => `border-${r}`),
@@ -233,6 +237,9 @@ export function parseS(value: string, sys: System): Parsed {
       atom("text", t);
     } else if (has(WEIGHTS, t)) {
       atom("weight", t);
+    } else if (TEXT_ALIGN_WORD.test(t) && !has(sys.theme.roles, t)) {
+      // text-center: the short form of "text-align center".
+      atom("text-align", t.slice(5));
     } else if (has(sys.theme.roles, t) && /^border(-|$)/.test(t)) {
       // "border" alone reads as "add a border", not as a text colour.
       problems.push({
@@ -253,10 +260,14 @@ export function parseS(value: string, sys: System): Parsed {
         | undefined;
       // fg-text-muted: text colours are the role alone.
       const role = t.startsWith("fg-") && has(sys.theme.roles, t.slice(3)) ? t.slice(3) : undefined;
-      const css = noWord(t);
-      const near = role ?? (css ? undefined : closest(t, vocabulary(sys, prevComponent?.name)));
+      const other = noWord(t);
+      const near = role ?? other?.word ?? (other ? undefined : closest(t, vocabulary(sys, prevComponent?.name)));
       problems.push({
-        message: css ? `unknown "${where}${t}" — no Kerf word for this yet: write it in your own CSS (${css})` : `unknown "${where}${t}"`,
+        message: other?.css
+          ? `unknown "${where}${t}" — no Kerf word for this: write it in your own CSS (${other.css})`
+          : other?.word
+            ? `unknown "${where}${t}" — Kerf follows the reading direction (start is left in English)`
+            : `unknown "${where}${t}"`,
         suggestion: near && `${where}${near}`,
       });
       // "pdd 16": the number belongs to the typo, so don't report it as stray too.
@@ -370,18 +381,17 @@ export function parseClasses(value: string, sys: System, { partial = false } = {
  * Words from other frameworks with no Kerf word: their CSS, so the message
  * doesn't point at a lookalike (text-center isn't text-danger).
  */
-function noWord(t: string): string | undefined {
-  const align = /^text-(left|center|right|justify|start|end)$/.exec(t);
-  if (align) return `text-align: ${align[1]}`;
+function noWord(t: string): { css?: string; word?: string } | undefined {
+  // Kerf's alignment follows the reading direction.
+  if (t === "text-left") return { word: "text-start" };
+  if (t === "text-right") return { word: "text-end" };
   const simple: Record<string, string> = {
-    uppercase: "text-transform: uppercase",
+    "text-justify": "text-align: justify",
     lowercase: "text-transform: lowercase",
     capitalize: "text-transform: capitalize",
-    italic: "font-style: italic",
     underline: "text-decoration: underline",
-    truncate: "overflow: hidden; text-overflow: ellipsis; white-space: nowrap",
   };
-  return has(simple, t) ? simple[t] : undefined;
+  return has(simple, t) ? { css: simple[t] } : undefined;
 }
 
 function closestClass(cls: string, sys: System): string | undefined {
@@ -393,6 +403,7 @@ function closestClass(cls: string, sys: System): string | undefined {
   for (const s of sys.space) for (const p of SPACE_PROPS) utilities.push(`${p}-${s}`);
   for (const w of sys.widths) utilities.push(`max-${w}`);
   for (let n = 1; n <= MAX_COLUMNS; n++) utilities.push(`grid-${n}`, `span-${n}`);
+  for (let n = 1; n <= MAX_CLAMP; n++) utilities.push(`clamp-${n}`);
   for (const [p, values] of Object.entries(KEYWORD_PROPS)) for (const v of values) utilities.push(`${p}-${v}`);
   for (const t of sys.text.keys()) utilities.push(`text-${t}`);
   for (const w of Object.keys(WEIGHTS)) utilities.push(`weight-${w}`);
