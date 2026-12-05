@@ -197,6 +197,7 @@ export function checkPair(
     file: options.file,
     line: options.line,
     message: `fg:${fgRole} on bg:${bgRole}${modes} — contrast ${formatRatio(worst.ratio)}, needs ${worst.required}:1`,
-    suggestion: role ? `fg:${role}` : undefined,
+    // The word you write in s= for a text colour: the role itself.
+    suggestion: role,
   };
 }

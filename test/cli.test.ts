@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { get } from "node:http";
 import { join } from "node:path";
@@ -326,6 +326,34 @@ describe("--watch", () => {
     }
     expect(await done).toBe(0);
   }, 20_000); // several rebuilds; slow CI runners need more than the default 5s
+
+  test("saves through a temp file renamed over the page are seen, and so are saves after them", async () => {
+    await project(undefined, { "src/index.html": `<p s="pad 8">a</p>` });
+    const stop = new AbortController();
+    const done = run(["build", "--watch"], { cwd, out: (t) => out.push(t), err: (t) => err.push(t), signal: stop.signal });
+    // How gedit and others save: write a dot-file, rename it over the page.
+    const save = async (html: string) => {
+      await writeFile(join(cwd, "src/.goutputstream-X1"), html);
+      await rename(join(cwd, "src/.goutputstream-X1"), join(cwd, "src/index.html"));
+    };
+    try {
+      await until(() => count(/^✓/gm) === 1, "first build");
+      await save(`<p s="pad 16">a</p>`);
+      await until(() => count(/^✓/gm) >= 2, "rebuild after a rename save");
+      expect(await read("dist/index.html")).toContain("k-pad-16");
+      // The page is named, not the temp file.
+      expect(lines()).toMatch(/src\/index\.html changed/);
+      expect(lines()).not.toContain("goutputstream");
+      await save(`<p s="pad 24">a</p>`);
+      await until(() => count(/^✓/gm) >= 3, "rebuild after a second rename save");
+      await writeFile(join(cwd, "src/index.html"), `<p s="pad 32">a</p>`);
+      await until(() => count(/^✓/gm) >= 4, "rebuild after a plain write");
+      expect(await read("dist/index.html")).toContain("k-pad-32");
+    } finally {
+      stop.abort();
+    }
+    expect(await done).toBe(0);
+  }, 20_000);
 
   test("a config change rebuilds everything; a broken config doesn't stop watching", async () => {
     await project(`{ brand: { hue: 250 } }`, { "src/a.html": `<p s="pad 8">a</p>` });

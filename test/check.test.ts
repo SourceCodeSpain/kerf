@@ -121,7 +121,7 @@ describe("contrast", () => {
     const theme = resolveTheme({ brand: { hue: 250 } });
     const d = checkPair("text-muted", "accent", theme, { file: "card.html", line: 12 });
     expect(d?.message).toMatch(/^fg:text-muted on bg:accent — contrast \d\.\d:1, needs 4\.5:1$/);
-    expect(d?.suggestion).toBe("fg:on-accent");
+    expect(d?.suggestion).toBe("on-accent");
     expect(checkPair("on-accent", "accent", theme)).toBeUndefined();
   });
 
@@ -132,7 +132,7 @@ describe("contrast", () => {
     });
     const d = checkPair("note", "surface", theme);
     expect(d?.message).toMatch(/^fg:note on bg:surface \(dark\) — /);
-    expect(d?.suggestion).toBe("fg:text");
+    expect(d?.suggestion).toBe("text");
   });
 });
 
@@ -170,7 +170,7 @@ describe("formatDiagnostics", () => {
         file: "card.html",
         line: 12,
         message: "fg:text-muted on bg:accent — contrast 2.9:1, needs 4.5:1",
-        suggestion: "fg:on-accent",
+        suggestion: "on-accent",
       },
       {
         rule: "color-ref",
@@ -182,7 +182,7 @@ describe("formatDiagnostics", () => {
       },
     ];
     expect(formatDiagnostics(list)).toBe(
-      "✗ card.html:12  fg:text-muted on bg:accent — contrast 2.9:1, needs 4.5:1 → try fg:on-accent\n" +
+      "✗ card.html:12  fg:text-muted on bg:accent — contrast 2.9:1, needs 4.5:1 → try on-accent\n" +
         "✗ hero.html:4   pad 13 — not in space scale → nearest: 12 or 16",
     );
   });

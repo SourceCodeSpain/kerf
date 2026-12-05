@@ -109,11 +109,19 @@ export default function kerf(options: KerfPluginOptions = {}): Plugin {
     if (next === css) return;
     css = next;
     // The stylesheet can be in the graph several times ("?direct" for <link>,
-    // plain for imports); invalidate them all.
+    // plain for imports): invalidate them all, then tell the browser, which
+    // swaps a <link> in place and re-runs an import, without a reload.
     if (server) {
+      const timestamp = Date.now();
+      const updates: { type: "css-update" | "js-update"; path: string; acceptedPath: string; timestamp: number }[] = [];
       for (const [id, mod] of server.moduleGraph.idToModuleMap) {
-        if (splitQuery(id)[0] === CSS_ID) server.moduleGraph.invalidateModule(mod);
+        if (splitQuery(id)[0] !== CSS_ID) continue;
+        server.moduleGraph.invalidateModule(mod, new Set(), timestamp, true);
+        const direct = splitQuery(id)[1].includes("direct");
+        const path = direct ? CSS_ID : mod.url;
+        updates.push({ type: direct ? "css-update" : "js-update", path, acceptedPath: path, timestamp });
       }
+      if (updates.length) server.ws.send({ type: "update", updates });
     }
   }
 

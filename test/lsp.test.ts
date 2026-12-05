@@ -147,7 +147,7 @@ describe("locating a diagnostic on its line", () => {
 
   test("contrast: swaps the text colour written on the element, or adds one", () => {
     const line = `<div s="bg-accent text-muted pad 16">`;
-    const r = locate(line, { message: "fg:text-muted on bg:accent — contrast 1.3:1, needs 4.5:1", suggestion: "fg:on-accent" });
+    const r = locate(line, { message: "fg:text-muted on bg:accent — contrast 1.3:1, needs 4.5:1", suggestion: "on-accent" });
     expect([line.slice(r.start, r.end), r.fixes.map((f) => f.title)]).toEqual(["text-muted", ["Change to on-accent"]]);
     const inherited = `<div s="bg-accent pad 16 "><p>x</p></div>`;
     const a = locate(inherited, { message: "fg:text on bg:accent — contrast 2.2:1, needs 4.5:1", suggestion: "fg:on-accent" });

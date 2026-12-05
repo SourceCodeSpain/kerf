@@ -1,4 +1,4 @@
-import { existsSync, watch as fsWatch, type FSWatcher } from "node:fs";
+import { existsSync, readdirSync, statSync, watch as fsWatch, type FSWatcher } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { formatDiagnostics } from "../diagnostics.js";
@@ -363,8 +363,30 @@ async function checkOrBuild(write: boolean, args: Args, io: Io, loaded: LoadedCo
   return { code: 0, written, changed, markupChanged };
 }
 
-/** Editor and OS litter that shouldn't trigger a build. */
-const IGNORED = /(^|[\\/])(\.[^\\/]*|node_modules|[^\\/]*~|[^\\/]*\.swp|4913)$/;
+/** Editor and OS litter: never built, and not named as the file that changed. */
+const IGNORED = /(^|[\\/])(\.[^\\/]*|node_modules|[^\\/]*~|[^\\/]*\.swp|4913|[^\\/]*___jb_(tmp|old)___)$/;
+
+/** Each input file's modification time and size, to tell which files a save touched. */
+function snapshot(input: string): Map<string, string> {
+  const files = new Map<string, string>();
+  let names: string[] = [];
+  try {
+    names = readdirSync(input, { recursive: true }) as string[];
+  } catch {
+    return files;
+  }
+  for (const name of names) {
+    const full = join(input, name);
+    if (IGNORED.test(full) || full.split(/[\\/]/).some((part) => part === "node_modules" || part.startsWith("."))) continue;
+    try {
+      const st = statSync(full);
+      if (st.isFile()) files.set(full, `${st.mtimeMs}:${st.size}`);
+    } catch {
+      // Gone between the listing and the stat.
+    }
+  }
+  return files;
+}
 
 /**
  * Check or build, then again whenever the input folder or the config
@@ -382,6 +404,10 @@ async function watchProject(write: boolean, args: Args, io: Io): Promise<number>
   let running = false;
   let again = false;
   const changes = new Set<string>();
+  // Set when only editor litter changed: a temp file renamed over a page
+  // shows up as the temp file. The snapshot finds the page.
+  let litter = false;
+  let files: Map<string, string> | undefined;
 
   const stamp = () => new Date().toTimeString().slice(0, 8);
 
@@ -396,6 +422,22 @@ async function watchProject(write: boolean, args: Args, io: Io): Promise<number>
 
   const once = async () => {
     running = true;
+    if (files && watchedInput) {
+      const now = snapshot(watchedInput);
+      for (const [file, stamp] of now) if (files.get(file) !== stamp) changes.add(display(io.cwd, file));
+      for (const file of files.keys()) if (!now.has(file)) changes.add(display(io.cwd, file));
+    }
+    const onlyLitter = litter && !changes.size;
+    litter = false;
+    if (onlyLitter) {
+      // A swap file or a temp file that came and went: nothing to build.
+      running = false;
+      if (again) {
+        again = false;
+        await once();
+      }
+      return;
+    }
     // Editors save through temp files that are gone by now: name the files
     // that exist, unless only deletions happened.
     const existing = [...changes].filter((f) => existsSync(resolve(io.cwd, f)));
@@ -435,6 +477,14 @@ async function watchProject(write: boolean, args: Args, io: Io): Promise<number>
       io.err(`${c.red("✗")} ${e.message}`);
       server?.send({ type: "errors", lines: [e.message] });
     }
+    // On Linux, a file replaced by a rename (how many editors save) drops out
+    // of a recursive watch: watch afresh after each build.
+    if (process.platform === "linux" && watchedInput) {
+      inputWatcher?.close();
+      inputWatcher = undefined;
+      watchInput(watchedInput);
+    }
+    if (watchedInput) files = snapshot(watchedInput);
     running = false;
     if (again) {
       again = false;
@@ -443,8 +493,8 @@ async function watchProject(write: boolean, args: Args, io: Io): Promise<number>
   };
 
   const changed = (path: string) => {
-    if (IGNORED.test(path)) return;
-    changes.add(display(io.cwd, path));
+    if (IGNORED.test(path)) litter = true;
+    else changes.add(display(io.cwd, path));
     clearTimeout(timer);
     timer = setTimeout(() => {
       if (running) again = true;

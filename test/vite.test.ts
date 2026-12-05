@@ -194,6 +194,34 @@ describe("vite dev server: components", () => {
   });
 
 
+  test("a changed s= tells the browser to swap the stylesheet, without a reload", async () => {
+    await project({ "App.jsx": `export const A = () => <p s="pad 8">x</p>;\n` });
+    const server = await createServer({ ...viteConfig([]), server: { port: 0, ws: false }, oxc: { jsx: { runtime: "classic" } } } as InlineConfig);
+    const sent: unknown[] = [];
+    const send = server.ws.send.bind(server.ws);
+    server.ws.send = ((payload: unknown) => {
+      sent.push(payload);
+      return send(payload as never);
+    }) as typeof server.ws.send;
+    try {
+      await server.pluginContainer.buildStart({});
+      // The page has loaded the component, and the stylesheet through the injected <link>.
+      await server.transformRequest("/App.jsx");
+      await server.transformRequest("/__kerf.css?direct");
+      // The edited component, as Vite transforms it for hot reload (not written
+      // to disk, so Vite's own watcher doesn't reload the test page).
+      await server.pluginContainer.transform(`export const A = () => <p s="pad 16">x</p>;\n`, join(root, "App.jsx").replaceAll("\\", "/"));
+      expect(sent).toContainEqual({
+        type: "update",
+        updates: [expect.objectContaining({ type: "css-update", path: "/__kerf.css", acceptedPath: "/__kerf.css" })],
+      });
+      expect(sent).not.toContainEqual(expect.objectContaining({ type: "full-reload" }));
+      expect((await server.transformRequest("/__kerf.css?direct"))?.code).toContain(".k-pad-16");
+    } finally {
+      await server.close();
+    }
+  });
+
   test("transforms components, reports errors to the overlay, and updates the stylesheet", async () => {
     await project({ "App.jsx": `export const A = () => <p s="pad 8">x</p>;\n` });
     const server = await createServer({ ...viteConfig([]), server: { port: 0, ws: false }, oxc: { jsx: { runtime: "classic" } } } as InlineConfig);

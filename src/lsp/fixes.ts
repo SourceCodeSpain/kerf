@@ -91,11 +91,12 @@ export function locate(line: string, d: Pick<Diagnostic, "message" | "suggestion
   const token = bp && findIn(line, new RegExp(`(?<!\\S)${escape(bp[1]!)}:\\S*`));
   if (token) return { ...token, fixes: d.suggestion && isWords(d.suggestion) ? [change(token, d.suggestion)] : [] };
 
-  // Contrast: "fg:text-muted on bg:accent …" → "fg:on-accent". When the text
+  // Contrast: "fg:text-muted on bg:accent …" → "on-accent". When the text
   // colour is written on this element, swap it; when it's inherited, add it.
   const hover = d.message.startsWith("hover: ");
   const pair = /^(?:hover: )?fg:(\S+) on bg:\S+/.exec(d.message);
-  const to = d.suggestion && /^(?:hover:|fg:)(\S+)$/.exec(d.suggestion);
+  // A role, or (from Kerf before 0.7.2) the same with fg: in front.
+  const to = d.suggestion && /^(?:hover:|fg:)?(\S+)$/.exec(d.suggestion);
   if (pair && to) {
     const word = (role: string) => (hover ? `hover:${role}` : role);
     const own = findIn(line, word(pair[1]!));

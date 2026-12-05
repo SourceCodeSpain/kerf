@@ -306,7 +306,8 @@ function usedShades(usage: Usage, sys: System): Map<string, Set<number>> {
  */
 function shadowVariables(mode: Mode, sys: System): string[] {
   const tint = sys.theme.palettes.neutral ? resolveColor("neutral.950", sys.theme.palettes).css : "rgb(0 0 0)";
-  const c = (alpha: number) => tint.replace(/\)$/, ` / ${mode === "dark" ? Math.min(1, alpha * 3) : alpha})`);
+  // Rounded: 0.1 * 3 is 0.30000000000000004 in floating point.
+  const c = (alpha: number) => tint.replace(/\)$/, ` / ${mode === "dark" ? Math.min(1, Math.round(alpha * 300) / 100) : alpha})`);
   return [
     `--k-shadow-1: 0 1px 2px ${c(0.08)}, 0 1px 3px ${c(0.06)}`,
     `--k-shadow-2: 0 2px 4px ${c(0.06)}, 0 6px 16px ${c(0.1)}`,

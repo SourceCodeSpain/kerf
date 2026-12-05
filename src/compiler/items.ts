@@ -206,6 +206,13 @@ export function parseS(value: string, sys: System): Parsed {
       if (tokens[i + 1] === "full") {
         atom("round", "full");
         i++;
+      } else if (tokens[i + 1] !== undefined && isNumber(tokens[i + 1]!)) {
+        // "round 8": the radius is the brand's, set once in the config.
+        problems.push({
+          message: `${where}round ${tokens[i + 1]} — round takes no number: the corner radius is brand.radius in the config`,
+          suggestion: "round, or round full for a circle",
+        });
+        i++;
       } else {
         atom("round", "brand");
       }
@@ -226,6 +233,12 @@ export function parseS(value: string, sys: System): Parsed {
       atom("text", t);
     } else if (has(WEIGHTS, t)) {
       atom("weight", t);
+    } else if (has(sys.theme.roles, t) && /^border(-|$)/.test(t)) {
+      // "border" alone reads as "add a border", not as a text colour.
+      problems.push({
+        message: `${where}${t} — a border needs its colour: border-${t} on all sides, or border-t-${t}, border-b-${t}`,
+        suggestion: `border-${t}`,
+      });
     } else if (has(sys.theme.roles, t)) {
       atom("fg", t);
     } else if (t.startsWith("bg-")) {

@@ -101,8 +101,8 @@ describe("contrast through the tree", () => {
     const r = one(`<div s="bg-accent">\n  <p s="text-muted">a</p>\n  <p s="on-accent">b</p>\n</div>`);
     const lines = r.diagnostics.map((d) => `${d.line}: ${d.message} → ${d.suggestion}`);
     expect(lines).toEqual([
-      expect.stringMatching(/^1: fg:text on bg:accent — contrast \d\.\d:1, needs 4\.5:1 → fg:on-accent$/),
-      expect.stringMatching(/^2: fg:text-muted on bg:accent — contrast \d\.\d:1, needs 4\.5:1 → fg:on-accent$/),
+      expect.stringMatching(/^1: fg:text on bg:accent — contrast \d\.\d:1, needs 4\.5:1 → on-accent$/),
+      expect.stringMatching(/^2: fg:text-muted on bg:accent — contrast \d\.\d:1, needs 4\.5:1 → on-accent$/),
     ]);
   });
 
@@ -130,13 +130,34 @@ describe("links", () => {
     expect(r.diagnostics.map((d) => [d.line, d.message.replace(/\d\.\d:1/, "N")])).toEqual([
       [2, "fg:text-link on bg:accent — contrast N, needs 4.5:1"],
     ]);
-    expect(r.diagnostics[0]!.suggestion).toBe("fg:on-accent");
+    expect(r.diagnostics[0]!.suggestion).toBe("on-accent");
   });
 
   test("links on the page surfaces pass for every hue (checked once, in config)", () => {
     for (let hue = 0; hue < 360; hue += 10) {
       expect(one(`<a href="/">x</a><div s="card"><a href="/">y</a></div>`, { brand: { hue } }).diagnostics).toEqual([]);
     }
+  });
+});
+
+describe("words that take no number or need a colour", () => {
+  test("round takes no number", () => {
+    const d = one(`<div s="round 8">x</div>`).diagnostics;
+    expect(d.map((x) => [x.message, x.suggestion])).toEqual([
+      ["round 8 — round takes no number: the corner radius is brand.radius in the config", "round, or round full for a circle"],
+    ]);
+  });
+
+  test("a bare border role asks for border-<role>", () => {
+    const d = one(`<div s="border">x</div>`).diagnostics;
+    expect(d.map((x) => x.suggestion)).toEqual(["border-border"]);
+    expect(d[0]?.message).toContain("a border needs its colour");
+  });
+
+  test("shadow alpha is rounded", () => {
+    const shadows = one(`<div s="shadow 2">x</div>`).css.split("\n").filter((l) => l.includes("--k-shadow-"));
+    expect(shadows.length).toBeGreaterThan(0);
+    for (const l of shadows) expect(l).not.toMatch(/\/ \d\.\d{3,}/);
   });
 });
 
@@ -263,6 +284,30 @@ describe("component recipes in config", () => {
       ["config", 'components.chip — "hover:shadow": recipes can\'t take hover:', 's="chip hover:shadow 2"'],
       ["config", 'components.chip.variants.nav — "menu" only works in s=, not in a recipe', 's="chip menu"'],
       ["config", 'components.chip.variants.nav — "lg:row": recipes can\'t take a breakpoint', 's="chip lg:row 8"'],
+    ]);
+    expect(r.ok).toBe(false);
+  });
+
+  test("recipe suggestions use the s= form of each word", () => {
+    const r = compile(
+      {
+        brand: { hue: 250 },
+        components: { chip: { base: { "hover:bg": "accent", "md:fg": "text-muted", "md:border": "border" } as never } },
+      },
+      [],
+    );
+    expect(r.diagnostics.map((d) => d.suggestion)).toEqual([
+      's="chip hover:bg-accent"',
+      's="chip md:text-muted"',
+      's="chip md:border-border"',
+    ]);
+  });
+
+  test("component settings other than base, variants, interactive and hover are errors", () => {
+    const r = compile({ brand: { hue: 250 }, components: { chip: { pad: 8, bogus: 1 } as never } }, []);
+    expect(r.diagnostics.map((d) => [d.message, d.suggestion])).toEqual([
+      ['components.chip — "pad" isn\'t a component setting (base, variants, interactive, hover): words like pad go in base', "chip: { base: { pad: 8 } }"],
+      ['components.chip — "bogus" isn\'t a component setting (base, variants, interactive, hover)', undefined],
     ]);
     expect(r.ok).toBe(false);
   });

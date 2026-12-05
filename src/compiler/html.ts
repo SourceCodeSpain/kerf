@@ -519,8 +519,8 @@ export function compileHtml(
     if (hoverFg || hoverBg) {
       const d = checkPair(hoverFg ?? next.fg, hoverBg ?? next.bg, sys.theme, { level: sys.level, large });
       if (d) {
-        // "fg:on-accent" becomes "hover:on-accent": the fix is the hover colour.
-        const fix = d.suggestion?.startsWith("fg:") ? `hover:${d.suggestion.slice(3)}` : d.suggestion;
+        // "on-accent" becomes "hover:on-accent": the fix is the hover colour.
+        const fix = d.suggestion && `hover:${d.suggestion}`;
         diagnostics.push({ ...d, ...where(line), message: `hover: ${d.message}`, suggestion: fix });
       }
     } else if (parentHoverBg && (fg || props.fg) && !linkColour) {

@@ -421,15 +421,22 @@ const RECIPE_KEYS = [...PROPS.filter((p) => !NOT_IN_RECIPES.has(p)), "radius"];
 function recipeKeyProblem(component: string, key: string, value: unknown): Problem | undefined {
   if (RECIPE_KEYS.includes(key)) return undefined;
   const colon = key.indexOf(":");
-  const word = (k: string) => (value === true || value === "" ? k : `${k} ${value}`);
-  const inS = (k: string) => `s="${component} ${word(k)}"`;
+  // The word as written in s=: a text colour is the role itself, other
+  // colours join with a dash (bg-accent), the rest take a space (pad 16).
+  const word = (prop: string) => {
+    if (value === true || value === "") return prop;
+    if (prop === "fg") return String(value);
+    if (["bg", "border", "border-t", "border-b"].includes(prop)) return `${prop}-${value}`;
+    return `${prop} ${value}`;
+  };
+  const inS = (s: string) => `s="${component} ${s}"`;
   if (colon > 0) {
     const prefix = key.slice(0, colon);
     const prop = key.slice(colon + 1);
     const what = prefix === HOVER ? "hover:" : "a breakpoint";
-    return { message: `"${key}": recipes can't take ${what}`, suggestion: RECIPE_KEYS.includes(prop) ? inS(key) : undefined };
+    return { message: `"${key}": recipes can't take ${what}`, suggestion: RECIPE_KEYS.includes(prop) ? inS(`${prefix}:${word(prop)}`) : undefined };
   }
-  if (NOT_IN_RECIPES.has(key)) return { message: `"${key}" only works in s=, not in a recipe`, suggestion: inS(key) };
+  if (NOT_IN_RECIPES.has(key)) return { message: `"${key}" only works in s=, not in a recipe`, suggestion: inS(word(key)) };
   return { message: `unknown "${key}"`, suggestion: closest(key, RECIPE_KEYS) };
 }
 
@@ -505,6 +512,19 @@ export function buildSystem(
     if (reserved.has(name) || !/^[a-z][a-z0-9-]*$/.test(name)) {
       diagnostics.push(err(`${where} — "${name}" can't be a component name (it is taken, or not lowercase-kebab)`));
       continue;
+    }
+    // A recipe word on the component itself, not in base or variants, would
+    // be ignored: say where it goes.
+    for (const key of Object.keys(def)) {
+      if (["base", "variants", "interactive", "hover"].includes(key)) continue;
+      const word = RECIPE_KEYS.includes(key) ? key : undefined;
+      diagnostics.push(
+        err(
+          `${where} — "${key}" isn't a component setting (base, variants, interactive, hover)` +
+            (word ? `: words like ${key} go in base` : ""),
+          word ? `${name}: { base: { ${key}: ${JSON.stringify((def as Record<string, unknown>)[key])} } }` : undefined,
+        ),
+      );
     }
     let valid = true;
     const parts: Array<[string, ComponentProps]> = [
@@ -583,7 +603,7 @@ function checkComponent(name: string, def: ComponentDef, sys: System, file: stri
             severity: "warning",
             file,
             message: `${label}: bg ${bg} is ${sys.theme.roles[bg]![mode].ref} in ${mode}, so no ${state} shade can be derived`,
-            suggestion: "use a palette role for bg",
+            suggestion: "a palette colour for bg, such as brand.600",
           });
           break;
         }
