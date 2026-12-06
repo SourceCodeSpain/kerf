@@ -48,7 +48,7 @@ With `--live`, pages served by your own server (PHP, Laravel, a static server) c
 
 `kerf init` also writes an `AGENTS.md`, so AI coding agents write `s=` and run the checks.
 
-In VS Code, the [Kerf extension](https://marketplace.visualstudio.com/items?itemName=kerfcss.kerf) shows the checks as you type, completes `s=` words from your config, shows the CSS on hover and fixes problems in one click. Other editors can use `kerf lsp`, a standard language server.
+In VS Code, the [Kerf extension](https://marketplace.visualstudio.com/items?itemName=kerfcss.kerf), and in WebStorm, PhpStorm and the other JetBrains IDEs, the [Kerf plugin](https://plugins.jetbrains.com/plugin/37065-kerf), show the checks as you type, complete `s=` words from your config, show the CSS on hover and fix problems in one click. Other editors can use `kerf lsp`, a standard language server.
 
 With Vite:
 

@@ -9,6 +9,8 @@
 
 Works in HTML, PHP, Twig, Nunjucks, Jinja, Liquid, ERB, EJS, Handlebars, Mustache, Vue, Svelte, Astro, JSX/TSX and your own `.css` files, in any project with a `kerf.config.js`.
 
+Install it from [JetBrains Marketplace](https://plugins.jetbrains.com/plugin/37065-kerf), or search for **Kerf** in **Settings → Plugins → Marketplace**.
+
 ## Requirements
 
 A project with `kerf.config.js` and `@kerfcss/kerf` 0.5.0 or later installed (and Node on your PATH):
