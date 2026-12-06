@@ -415,6 +415,16 @@ function snapshot(input: string): Map<string, string> {
   return files;
 }
 
+/** A path's modification time and size, "dir" for a folder, undefined when it's gone. */
+function stampOf(path: string): string | undefined {
+  try {
+    const st = statSync(path);
+    return st.isFile() ? `${st.mtimeMs}:${st.size}` : "dir";
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Check or build, then again whenever the input folder or the config
  * changes, until stopped. A failed build leaves the last good output in
@@ -435,6 +445,8 @@ async function watchProject(write: boolean, args: Args, io: Io): Promise<number>
   // shows up as the temp file. The snapshot finds the page.
   let litter = false;
   let files: Map<string, string> | undefined;
+  let configStamp: string | undefined;
+  let inputStamp: string | undefined;
 
   const stamp = () => new Date().toTimeString().slice(0, 8);
 
@@ -464,6 +476,20 @@ async function watchProject(write: boolean, args: Args, io: Io): Promise<number>
         await once();
       }
       return;
+    }
+    // macOS can deliver events from before the watch began, such as the
+    // project being created: don't name what is the same as at the last
+    // build (it still rebuilds, in case a save kept the time and size).
+    if (files) {
+      const touched = [...changes].filter((f) => {
+        const full = resolve(io.cwd, f);
+        const before = full === configPath ? configStamp : full === watchedInput ? inputStamp : files?.get(full);
+        return before === undefined || before !== stampOf(full);
+      });
+      if (touched.length) {
+        changes.clear();
+        for (const f of touched) changes.add(f);
+      }
     }
     // Editors save through temp files that are gone by now: name the files
     // that exist, unless only deletions happened.
@@ -511,7 +537,11 @@ async function watchProject(write: boolean, args: Args, io: Io): Promise<number>
       inputWatcher = undefined;
       watchInput(watchedInput);
     }
-    if (watchedInput) files = snapshot(watchedInput);
+    if (watchedInput) {
+      files = snapshot(watchedInput);
+      inputStamp = stampOf(watchedInput);
+    }
+    configStamp = configPath && stampOf(configPath);
     running = false;
     if (again) {
       again = false;
