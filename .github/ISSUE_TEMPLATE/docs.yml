@@ -1,4 +1,4 @@
-name: Docs
+name: Docs problem
 description: Something on kerfcss.dev, in the README or in a message is wrong, missing or unclear.
 title: "docs: "
 labels: ["documentation"]

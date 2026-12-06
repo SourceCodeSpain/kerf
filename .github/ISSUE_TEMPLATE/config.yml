@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Documentation
+  - name: Read the docs
     url: https://kerfcss.dev/docs/
-    about: How to set up Kerf and what every word does.
+    about: How to set up Kerf and what every word does. To report a mistake in them, use "Docs problem" below.
   - name: Questions
     url: https://github.com/SourceCodeSpain/kerf/discussions
     about: Ask and answer questions in Discussions.
