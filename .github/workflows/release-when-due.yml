@@ -3,9 +3,14 @@ name: Release when due
 # Releases the version on main once one a day allows it, so nobody has to be
 # awake for it. Commit the version bump ("Version 0.11.0") to main whenever
 # it's ready; within the hour after the last release turns 24 hours old, this
-# tags it and runs release.yml on the tag, which still asks the maintainer to
-# approve the npm publish. A version commit starting "Hotfix" goes out at the
-# next check.
+# tags it, and the tag starts release.yml. A version commit starting "Hotfix"
+# goes out at the next check.
+#
+# Only admins may create v* tags (the "Protect version tags" rule), and on a
+# personal account GitHub Actions can't be let past that rule, so the tag is
+# pushed with RELEASE_TOKEN: a fine-grained token of the maintainer's, for
+# this repository only, with Contents read and write. Without it, this says
+# so and does nothing.
 
 on:
   schedule:
@@ -13,8 +18,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write # to push the tag
-  actions: write # to run release.yml
+  contents: read
 
 concurrency:
   group: release-when-due
@@ -30,7 +34,7 @@ jobs:
 
       - name: Release if due
         env:
-          GH_TOKEN: ${{ github.token }}
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           version="$(node -p 'require("./package.json").version')"
           tag="v$version"
@@ -45,7 +49,10 @@ jobs:
           if [ "$(date +%s)" -lt "$due" ] && ! git log -1 --format=%s HEAD | grep -qi '^hotfix'; then
             echo "$version waits: the last release was $last, so it's due after $(date -u -d "@$due" '+%Y-%m-%d %H:%M UTC')"; exit 0
           fi
+          if [ -z "$RELEASE_TOKEN" ]; then
+            echo "::warning::$version is due, but there is no RELEASE_TOKEN secret to tag it with: push the tag $tag yourself"; exit 0
+          fi
+          # Pushed as the maintainer, the tag starts release.yml by itself.
           git tag "$tag" HEAD
-          git push origin "$tag"
-          gh workflow run release.yml --ref "$tag"
-          echo "Tagged $tag and started the release: approve the npm environment to publish"
+          git push "https://x-access-token:$RELEASE_TOKEN@github.com/$GITHUB_REPOSITORY.git" "$tag"
+          echo "Tagged $tag: release.yml publishes it"
