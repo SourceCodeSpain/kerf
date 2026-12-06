@@ -66,6 +66,13 @@ describe("server templates", () => {
     expect(r.html).toContain(`<p s="pad <?= $n ?>">`); // left as written
   });
 
+  test("WordPress: s= beside post_class() or body_class() is an error, with the fix", () => {
+    const r = one("index.php", `<article <?php post_class(); ?> s="stack 16">x</article>\n<article <?php post_class(); ?>>y</article>\n<article class="<?= esc_attr(implode(' ', get_post_class())) ?>" s="stack 16">z</article>`);
+    expect(r.messages).toEqual(["1: post_class() writes its own class attribute, so the browser ignores the classes s= adds"]);
+    expect(r.diagnostics[0]?.suggestion).toBe(`class="<?= esc_attr(implode(' ', get_post_class())) ?>" instead of <?php post_class(); ?>`);
+    expect(r.html).toContain(`class="<?= esc_attr(implode(' ', get_post_class())) ?> k-stack-16"`);
+  });
+
   test("Blade, Twig, ERB and Handlebars", () => {
     const cases: Array<[string, string]> = [
       ["v.blade.php", `@if($user)\n<a href="{{ route('home') }}" s="button primary" @click="go">{{ $user->name }}</a>\n@endif {!! $html !!} {{-- <p s="pad 13"> --}}`],

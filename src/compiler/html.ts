@@ -273,6 +273,20 @@ export function compileHtml(
       // Code standing where an attribute name would be ({...props}, <?= $attrs ?>)
       // parses as an attribute named with filler, and may add any attribute.
       const spread = node.attrs.some((a) => a.name.startsWith("_"));
+      // WordPress's body_class() and post_class() write a whole class
+      // attribute. Kerf's classes would go in a second one, which browsers
+      // ignore: the s= words would silently do nothing.
+      const wpClass = spread && attr(node, "s") ? /\b(body_class|post_class|comment_class)\s*\(/.exec(tagSource)?.[1] : undefined;
+      if (wpClass) {
+        const get = `get_${wpClass}`;
+        diagnostics.push({
+          rule: "syntax",
+          severity: "error",
+          ...where(at),
+          message: `${wpClass}() writes its own class attribute, so the browser ignores the classes s= adds`,
+          suggestion: `class="<?= esc_attr(implode(' ', ${get}())) ?>" instead of <?php ${wpClass}(); ?>`,
+        });
+      }
       if (!component && node.tagName === "label") {
         if (!selfClosed) childInLabel = true;
         const f = attr(node, "for") ?? attr(node, "htmlfor");
