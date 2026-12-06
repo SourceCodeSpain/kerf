@@ -1,0 +1,20 @@
+name: Docs
+description: Something on kerfcss.dev, in the README or in a message is wrong, missing or unclear.
+title: "docs: "
+labels: ["documentation"]
+body:
+  - type: input
+    id: where
+    attributes:
+      label: Where
+      description: The page and section, or the message Kerf printed.
+      placeholder: https://kerfcss.dev/docs/layout/#grid
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What's wrong or missing
+      description: What you read, what you expected, and what would have helped.
+    validations:
+      required: true

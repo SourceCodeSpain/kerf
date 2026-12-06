@@ -1,5 +1,6 @@
 name: Bug report
 description: Kerf does something wrong, or reports something it shouldn't.
+title: "fix: "
 labels: ["bug"]
 body:
   - type: textarea

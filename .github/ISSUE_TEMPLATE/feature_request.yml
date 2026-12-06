@@ -1,5 +1,6 @@
 name: Feature request
 description: Something Kerf should do.
+title: "feat: "
 labels: ["enhancement"]
 body:
   - type: textarea

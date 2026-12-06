@@ -22,6 +22,12 @@ npm run build       # dist/, what npm publishes
 - Error messages say what is wrong and how to fix it, in plain words: `pad 13 — not in space scale → nearest: 12 or 16`.
 - Keep the generated CSS minimal: nothing is emitted unless a page uses it.
 
+## Issues
+
+Pick a form: bug, feature or docs. Each starts the title with its type (`fix: `, `feat: `, `docs: `); keep it and add a short summary, like `fix: pad-x 13 suggests only 12`. Answer the questions with enough to act on: what happened and what you expected, or what you're trying to do, with the smallest piece of markup that shows it.
+
+An issue without a type in its title, or without enough detail, gets the `needs details` label and a comment saying what to add. Edit the issue and both go away.
+
 ## Pull requests
 
 Start the title with what kind of change it is, a colon and a space:

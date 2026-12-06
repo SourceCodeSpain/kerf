@@ -27,7 +27,7 @@ jobs:
       - uses: actions/github-script@v9
         with:
           script: |
-            const rules = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/pr-rules.cjs`);
+            const rules = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/rules.cjs`);
             const run = context.payload.workflow_run;
             const { owner, repo } = context.repo;
             // run.pull_requests is empty for forks, so find the pull request by its head commit.

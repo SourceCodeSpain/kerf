@@ -1,5 +1,7 @@
-// The rules every pull request follows, shared by pr-check.yml (the required
-// check) and pr-labels.yml (labels and the comment that explains a problem).
+// The rules every pull request and issue follows: a title that starts with its
+// type, and a description. Used by pr-check.yml (the required check),
+// pr-labels.yml (labels and the comment that explains a problem) and
+// issues.yml (the same for issues).
 
 const TYPES = {
   feat: { label: "enhancement", for: "something new" },
@@ -37,10 +39,32 @@ function problems(pr) {
 
 const TABLE = ["| Type | For |", "|---|---|", ...Object.entries(TYPES).map(([t, v]) => `| \`${t}\` | ${v.for} |`)].join("\n");
 
+/** The text someone wrote in an issue: without the form's headings and empty answers. */
+function issueText(body) {
+  return (body ?? "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/^###? .*$/gm, "")
+    .replace(/^_No response_$/gm, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** What's wrong with an issue: an empty list when nothing is. */
+function issueProblems(issue) {
+  const out = [];
+  if (!typeOf(issue.title)) {
+    out.push(`The title "${issue.title}" needs to start with what kind of issue it is, then a colon and a space: for example \`fix: pad-x 13 suggests only 12\`.`);
+  }
+  if (issueText(issue.body).length < MIN_DESCRIPTION) {
+    out.push("The description needs more detail: what happened and what you expected, or what you're trying to do. A few sentences and a piece of markup are usually enough.");
+  }
+  return out;
+}
+
 /** The comment that explains the problems. */
-function explain(list, contributing) {
+function explain(list, contributing, what = "pull request") {
   return [
-    "Thanks for the pull request! Before it can be merged:",
+    `Thanks for the ${what}! Before it can be ${what === "issue" ? "looked at" : "merged"}:`,
     "",
     ...list.map((p) => `- ${p}`),
     "",
@@ -48,8 +72,8 @@ function explain(list, contributing) {
     "",
     TABLE,
     "",
-    `Edit the pull request and the check runs again; this comment goes away once everything passes. More in [CONTRIBUTING.md](${contributing}).`,
+    `Edit the ${what} and ${what === "issue" ? "it's checked" : "the check runs"} again; this comment goes away once everything passes. More in [CONTRIBUTING.md](${contributing}).`,
   ].join("\n");
 }
 
-module.exports = { TYPES, typeOf, description, problems, explain };
+module.exports = { TYPES, typeOf, description, problems, issueText, issueProblems, explain };
