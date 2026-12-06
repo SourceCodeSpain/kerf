@@ -22,6 +22,19 @@ jobs:
             const title = context.payload.pull_request.title;
             const m = /^(feat|fix|docs|hotfix|chore)(\([\w./-]+\))?!?: \S/.exec(title);
             if (!m) {
+              await core.summary
+                .addHeading("The pull request title needs a type", 3)
+                .addRaw(`"${title}" should start with one of these, then a colon and a space:`)
+                .addTable([
+                  [{ data: "Type", header: true }, { data: "For", header: true }],
+                  ["feat", "something new"],
+                  ["fix", "something that doesn't work as documented"],
+                  ["docs", "the README, comments or messages only"],
+                  ["hotfix", "something broken in the latest release that can't wait"],
+                  ["chore", "tooling, CI and dependencies"],
+                ])
+                .addRaw('For example "fix: pad-x 13 suggests 12 or 16". Edit the title and this check runs again.')
+                .write();
               core.setFailed(
                 `The title "${title}" needs a type first: feat, fix, docs, hotfix or chore, then a colon and a space. ` +
                   `For example "fix: pad-x 13 suggests 12 or 16". Edit the title and this check runs again. ` +

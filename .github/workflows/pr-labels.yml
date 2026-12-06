@@ -35,4 +35,28 @@ jobs:
               if (name !== want && have.includes(name)) await github.rest.issues.removeLabel({ owner, repo, issue_number: pr.number, name });
             }
             if (want && !have.includes(want)) await github.rest.issues.addLabels({ owner, repo, issue_number: pr.number, labels: [want] });
+            // One comment that explains the rule while the title has no type, removed once it has.
+            const marker = "<!-- kerf-pr-title -->";
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: pr.number, per_page: 100 });
+            const mine = comments.find((c) => c.user.type === "Bot" && c.body.startsWith(marker));
+            if (!want && !mine) {
+              const body = [
+                marker,
+                "Thanks for the pull request! Its title needs to start with what kind of change it is, then a colon and a space:",
+                "",
+                "| Type | For |",
+                "|---|---|",
+                "| `feat` | something new |",
+                "| `fix` | something that doesn't work as documented |",
+                "| `docs` | the README, comments or messages only |",
+                "| `hotfix` | something broken in the latest release that can't wait for the next one |",
+                "| `chore` | tooling, CI and dependencies |",
+                "",
+                "For example: `fix: pad-x 13 suggests 12 or 16`. Edit the title and the check runs again; this comment goes away once it passes. " +
+                  `More in [CONTRIBUTING.md](https://github.com/${owner}/${repo}/blob/main/CONTRIBUTING.md#pull-requests).`,
+              ].join("\n");
+              await github.rest.issues.createComment({ owner, repo, issue_number: pr.number, body });
+            } else if (want && mine) {
+              await github.rest.issues.deleteComment({ owner, repo, comment_id: mine.id });
+            }
             core.info(`#${pr.number}: ${want ?? "no type, no label"}`);
