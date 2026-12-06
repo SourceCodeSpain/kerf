@@ -111,14 +111,72 @@ describe("names: iframes", () => {
 });
 
 describe("media: captions", () => {
-  test("a video with controls and no captions is a warning; background loops are skipped", () => {
+  test("a video with controls and no captions is a warning; muted background loops aren't asked for captions", () => {
     expect(
       found(
         [`<video src="a.mp4" controls width="640" height="360"></video>`, `<video controls width="640" height="360"><track kind="captions" src="a.vtt" srclang="en"></video>`, `<video src="b.mp4" autoplay muted loop width="640" height="360"></video>`].join("\n"),
         undefined,
         ["media"],
       ),
-    ).toEqual([[1, "media", "warning", "<video> has no captions: people who can't hear it miss what's said", `<track kind="captions" src="….vtt" srclang="en">, or ignore this if nobody speaks in it`]]);
+    ).toEqual([
+      [1, "media", "warning", "<video> has no captions: people who can't hear it miss what's said", `<track kind="captions" src="….vtt" srclang="en">, or ignore this if nobody speaks in it`],
+      // ...but one that plays on its own needs a way to pause it.
+      [3, "media", "warning", "<video> plays on its own with no way to pause it: moving pictures distract, and some people can't read beside them", "controls, or a pause button of your own"],
+    ]);
+  });
+});
+
+describe("media: autoplay", () => {
+  test("sound that starts on its own is an error; muted without controls a warning", () => {
+    expect(
+      found(
+        [
+          `<video src="a.mp4" autoplay controls width="640" height="360"><track kind="captions" src="a.vtt" srclang="en"></video>`,
+          `<audio src="a.mp3" autoplay></audio>`,
+          `<video src="b.mp4" autoplay muted loop controls width="640" height="360"></video>`,
+          `<video src="c.mp4" width="640" height="360"></video>`,
+        ].join("\n"),
+        undefined,
+        ["media"],
+      ),
+    ).toEqual([
+      [1, "media", "error", "<video> plays sound on its own: it talks over screen readers, and people can't find where to stop it", "muted (and controls), or no autoplay"],
+      [2, "media", "error", "<audio> plays sound on its own: it talks over screen readers, and people can't find where to stop it", "no autoplay, and controls"],
+      [3, "media", "warning", "<video> has no captions: people who can't hear it miss what's said", `<track kind="captions" src="….vtt" srclang="en">, or ignore this if nobody speaks in it`],
+    ]);
+  });
+});
+
+describe("whole pages: title, main, h1", () => {
+  const doc = (head: string, body: string) => `<!doctype html>\n<html lang="en">\n<head><meta charset="utf-8">${head}</head>\n<body>${body}</body>\n</html>`;
+  test("a page with no <title> is an error, no <main> or <h1> a warning", () => {
+    expect(found(doc("", "<p>Hi</p>"), undefined, ["names", "landmarks", "headings"])).toEqual([
+      [2, "names", "error", "the page has no <title>: it's the first thing a screen reader says, and the name of the tab and the search result", "<title>What this page is · Site name</title> in <head>"],
+      [4, "landmarks", "warning", "the page has no <main>: screen reader users can't jump past the header to the content", "<main> around the page's own content, not its header and footer"],
+      [4, "headings", "warning", "the page has no <h1>: screen reader users often jump to it first, to hear what the page is", `<h1> with the page's title, and s="…" for its size`],
+    ]);
+  });
+  test("a complete page passes; role=main counts", () => {
+    expect(found(doc("<title>Home</title>", `<div role="main"><h1>Home</h1></div>`), undefined, ["names", "landmarks", "headings"])).toEqual([]);
+  });
+  test("an empty <title> doesn't count", () => {
+    expect(found(doc("<title> </title>", "<main><h1>Hi</h1></main>"), undefined, ["names"])).toHaveLength(1);
+  });
+  test("fragments, and pages missing their end, are skipped", () => {
+    expect(found("<p>Hi</p>", undefined, ["names", "landmarks", "headings"])).toEqual([]);
+    expect(found(`<!doctype html>\n<html lang="en">\n<head><meta charset="utf-8"></head>\n<body>\n<header>Site</header>`, undefined, ["names", "landmarks", "headings"])).toEqual([]);
+  });
+});
+
+describe("focus: sticky headers", () => {
+  const doc = (html: string, body: string) => `<!doctype html>\n<html lang="en"${html}>\n<head><title>T</title></head>\n<body>${body}</body>\n</html>`;
+  test("a sticky header without scroll-pad-t on <html> is a warning", () => {
+    expect(found(doc("", `<header s="sticky top 0">Site</header><main><h1>Hi</h1></main>`), undefined, ["focus"])).toEqual([
+      [4, "focus", "warning", "sticky header can cover the link or field that has keyboard focus when someone tabs back up the page", `s="scroll-pad-t 64" on <html>, the header's height or a little more`],
+    ]);
+    expect(found(doc(` s="scroll-pad-t 64"`, `<header s="sticky top 0">Site</header><main><h1>Hi</h1></main>`), undefined, ["focus"])).toEqual([]);
+    expect(found(doc("", `<header s="md:sticky">Site</header><nav s="sticky">Side</nav><main><h1>Hi</h1></main>`), undefined, ["focus"])).toHaveLength(1);
+    expect(found(doc("", `<nav s="sticky">Side</nav><main><h1>Hi</h1></main>`), undefined, ["focus"])).toEqual([]);
   });
 });
 

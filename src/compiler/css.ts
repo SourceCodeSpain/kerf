@@ -136,6 +136,8 @@ export function atomDeclarations(a: Atom, sys: System): string[] {
       return [`row-gap: ${rem(a.value)}`];
     case "top":
       return [`inset-block-start: ${rem(a.value)}`];
+    case "scroll-pad-t":
+      return [`scroll-padding-block-start: ${rem(a.value)}`];
     case "bottom":
       return [`inset-block-end: ${rem(a.value)}`];
     case "start":

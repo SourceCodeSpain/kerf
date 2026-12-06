@@ -181,7 +181,10 @@ working around the check. Errors fail the build; warnings should be fixed too.
 - Text: \`text-start|text-center|text-end\` (no text-left: they follow the
   reading direction), \`italic\`, \`uppercase\`, \`truncate\`, \`clamp 3\`.
 - Images need \`alt\`, \`width\` and \`height\`; \`ratio 16:9 cover round\` shapes them.
-- Links and buttons need a name; form fields need a label; pages need \`lang\`.
+- Links and buttons need a name; form fields need a label; pages need \`lang\`,
+  a \`<title>\`, a \`<main>\` and an \`<h1>\`. A sticky header needs
+  \`s="scroll-pad-t 64"\` (its height) on \`<html>\`. Video or audio that
+  autoplays must be \`muted\`, with \`controls\`.
 - \`hover:\` changes colours, corners and shadows only. \`menu\` makes a phone
   menu with \`popover\`. \`prose\` styles content from Markdown or a CMS.
 - Status messages: \`alert danger|success|warning|info\`, labels: \`badge success\`

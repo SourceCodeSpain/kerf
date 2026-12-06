@@ -43,7 +43,7 @@ async function builtCss(): Promise<string> {
 describe("vite build", () => {
   test("your own CSS is checked: warnings by default, errors with rules.css", async () => {
     const files = {
-      "index.html": page(`<link rel="stylesheet" href="/site.css"><p s="pad 8">x</p>`),
+      "index.html": page(`<link rel="stylesheet" href="/site.css"><main><h1>Home</h1><p s="pad 8">x</p></main>`),
       "site.css": `.hero {\n  padding: 13px;\n}\n`,
     };
     await project(files);

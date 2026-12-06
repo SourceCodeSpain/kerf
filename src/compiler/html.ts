@@ -896,6 +896,9 @@ export function compileHtml(
     return out.replace(/\s+/g, " ").trim();
   };
 
+  /** Sticky headers seen by checkNames, for checkPage. */
+  const stickyHeaders: Element[] = [];
+
   const checkNames = () => {
     let level = isDocument ? 0 : -1;
     const walk = (node: Node, inside?: Element) => {
@@ -943,6 +946,19 @@ export function compileHtml(
           if (!captions) {
             fail("media", "<video> has no captions: people who can't hear it miss what's said", `<track kind="captions" src="….vtt" srclang="en">, or ignore this if nobody speaks in it`, "warning");
           }
+        }
+        // Sound that starts on its own talks over a screen reader, and the
+        // person can't find the control to stop it (WCAG 1.4.2). Muted, it
+        // still moves: without controls there's no way to pause it (2.2.2).
+        if ((tag === "video" || tag === "audio") && attr(el, "autoplay") && !isCodeAttr(el, attr(el, "autoplay")!)) {
+          if (!attr(el, "muted")) {
+            fail("media", `<${tag}> plays sound on its own: it talks over screen readers, and people can't find where to stop it`, tag === "video" ? `muted (and controls), or no autoplay` : `no autoplay, and controls`);
+          } else if (tag === "video" && !attr(el, "controls")) {
+            fail("media", "<video> plays on its own with no way to pause it: moving pictures distract, and some people can't read beside them", `controls, or a pause button of your own`, "warning");
+          }
+        }
+        if ((tag === "header" || attr(el, "role")?.value === "banner") && /(^|\s)([a-z]+:)?sticky(\s|$)/.test(attr(el, "s")?.value ?? "")) {
+          stickyHeaders.push(el);
         }
         if (tag === "a" && attr(el, "href") && !hidden(el)) {
           const text = spoken(el);
@@ -1091,6 +1107,59 @@ export function compileHtml(
   };
 
   /**
+   * What a whole page needs: a <title>, a <main> and an <h1>. Only for a
+   * file that has the whole page, <head> to </body>: a WordPress header.php
+   * has only its start. Where template code could add them (wp_head(), a
+   * block, a component), Kerf can't know, and says nothing.
+   */
+  const checkPage = () => {
+    if (!isDocument || !/<\/head>/i.test(text) || !/<\/body>/i.test(text)) return;
+    const find = (n: Node, test: (e: Element) => boolean, out: Element[] = []): Element[] => {
+      if (isElement(n) && test(n)) out.push(n);
+      const kids = n.nodeName === "template" ? [] : "childNodes" in n ? n.childNodes : [];
+      kids.forEach((k) => find(k, test, out));
+      return out;
+    };
+    const [html] = find(root as Node, (e) => e.tagName === "html");
+    const [head] = find(root as Node, (e) => e.tagName === "head");
+    const [body] = find(root as Node, (e) => e.tagName === "body");
+    if (!head?.sourceCodeLocation || !body?.sourceCodeLocation) return;
+    // Code or a component anywhere inside could be what adds it.
+    const unknown = (el: Element) => {
+      const loc = el.sourceCodeLocation!;
+      return isCode(loc.startOffset, loc.endOffset) || find(el, (e) => e !== el && opaque(e)).length > 0;
+    };
+    const page = (rule: Diagnostic["rule"], el: Element, message: string, suggestion: string, severity: Diagnostic["severity"]) =>
+      diagnostics.push({ rule, severity, ...where(el.sourceCodeLocation!.startTag ?? el.sourceCodeLocation!), message, suggestion });
+
+    if (!unknown(head) && !find(head, (e) => e.tagName === "title" && !!e.childNodes.some((t) => t.nodeName === "#text" && (t as DefaultTreeAdapterMap["textNode"]).value.trim())).length) {
+      page("names", html?.sourceCodeLocation ? html : head, "the page has no <title>: it's the first thing a screen reader says, and the name of the tab and the search result", `<title>What this page is · Site name</title> in <head>`, "error");
+    }
+    if (!unknown(body)) {
+      if (!find(body, (e) => e.tagName === "main" || attr(e, "role")?.value === "main").length) {
+        page("landmarks", body, "the page has no <main>: screen reader users can't jump past the header to the content", `<main> around the page's own content, not its header and footer`, "warning");
+      }
+      // A page whose headings start lower already hears it from checkNames.
+      if (!find(body, (e) => /^h[1-6]$/.test(e.tagName)).length) {
+        page("headings", body, "the page has no <h1>: screen reader users often jump to it first, to hear what the page is", `<h1> with the page's title, and s="…" for its size`, "warning");
+      }
+    }
+    // Tabbing back up the page, the browser scrolls the focused link to the
+    // top, under a sticky header (WCAG 2.4.11). scroll-pad-t on <html> keeps
+    // room for it.
+    if (stickyHeaders.length && !/(^|\s)([a-z]+:)?scroll-pad-t\s/.test(`${attr(html!, "s")?.value ?? ""} `) && !/scroll-padding/.test(text)) {
+      const h = stickyHeaders[0]!;
+      diagnostics.push({
+        rule: "focus",
+        severity: "warning",
+        ...where(h.sourceCodeLocation!.startTag ?? h.sourceCodeLocation!),
+        message: "sticky header can cover the link or field that has keyboard focus when someone tabs back up the page",
+        suggestion: `s="scroll-pad-t 64" on <html>, the header's height or a little more`,
+      });
+    }
+  };
+
+  /**
    * Buttons that open things without JavaScript: popovertarget opens a
    * popover, command and commandfor open and close dialogs and popovers.
    * A typo in either, or the wrong kind of target, and the button does nothing.
@@ -1159,6 +1228,7 @@ export function compileHtml(
   checkMenus();
   checkIds();
   checkCommands();
+  checkPage();
 
   // A whole page with tabs loads kerf.js, or its tabs never work. A module
   // script may import it (Vite, a bundler), so a page with one is left alone.

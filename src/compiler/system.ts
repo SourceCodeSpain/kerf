@@ -17,6 +17,9 @@ export const SPACE_PROPS = [
   // Offsets of a positioned element (relative, absolute or sticky), from the
   // space scale; start and end follow the reading direction.
   "top", "bottom", "start", "end",
+  // Room kept above whatever the page scrolls to (a link's #target, the
+  // field that has keyboard focus), so a sticky header doesn't cover it.
+  "scroll-pad-t",
 ] as const;
 export type SpaceProp = (typeof SPACE_PROPS)[number];
 

@@ -174,6 +174,7 @@ const PROP_DETAIL: Record<string, string> = {
   bottom: "offset from the bottom (relative, absolute or sticky)",
   start: "offset from the start side (relative, absolute or sticky)",
   end: "offset from the end side (relative, absolute or sticky)",
+  "scroll-pad-t": "room kept above what the page scrolls to, for a sticky header (on <html>)",
   height: "this tall, from the width scale",
   stack: "children in a column",
   row: "children in a row that wraps",

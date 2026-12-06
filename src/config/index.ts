@@ -36,6 +36,8 @@ export interface ComponentProps {
   bottom?: number;
   start?: number;
   end?: number;
+  /** Room kept above what the page scrolls to, for a sticky header. */
+  "scroll-pad-t"?: number;
   /** Positioned in place, so absolute children sit inside it. */
   relative?: boolean;
   /** Placed over the nearest relative parent. */
