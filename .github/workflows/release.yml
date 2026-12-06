@@ -11,6 +11,9 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # Run on a tag by release-when-due.yml: a tag a workflow pushes doesn't
+  # start other workflows, so it starts this one by name.
+  workflow_dispatch:
 
 permissions:
   contents: read

@@ -1,0 +1,51 @@
+name: Release when due
+
+# Releases the version on main once one a day allows it, so nobody has to be
+# awake for it. Commit the version bump ("Version 0.11.0") to main whenever
+# it's ready; within the hour after the last release turns 24 hours old, this
+# tags it and runs release.yml on the tag, which still asks the maintainer to
+# approve the npm publish. A version commit starting "Hotfix" goes out at the
+# next check.
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write # to push the tag
+  actions: write # to run release.yml
+
+concurrency:
+  group: release-when-due
+
+jobs:
+  due:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Release if due
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          tag="v$version"
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "$tag is already tagged: nothing to do"; exit 0
+          fi
+          if npm view "@kerfcss/kerf@$version" version >/dev/null 2>&1; then
+            echo "$version is already on npm: nothing to do"; exit 0
+          fi
+          last="$(npm view @kerfcss/kerf time --json | node -e 'const t=JSON.parse(require("fs").readFileSync(0));const v=JSON.parse(require("child_process").execSync("npm view @kerfcss/kerf version --json"));console.log(t[v])')"
+          due=$(( $(date -d "$last" +%s) + 86400 ))
+          if [ "$(date +%s)" -lt "$due" ] && ! git log -1 --format=%s HEAD | grep -qi '^hotfix'; then
+            echo "$version waits: the last release was $last, so it's due after $(date -u -d "@$due" '+%Y-%m-%d %H:%M UTC')"; exit 0
+          fi
+          git tag "$tag" HEAD
+          git push origin "$tag"
+          gh workflow run release.yml --ref "$tag"
+          echo "Tagged $tag and started the release: approve the npm environment to publish"
