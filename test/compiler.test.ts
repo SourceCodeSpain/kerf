@@ -395,6 +395,9 @@ describe("generated CSS", () => {
 
   test("roles and derived states as custom properties, light and dark", () => {
     expect(css).toMatch(/:root \{\n {2}color-scheme: light dark;\n {2}--k-surface: oklch\(97\.5% /);
+    // A page forced light opts out of the browser darkening it on its own.
+    expect(css).toContain(':root[data-theme="light"] {\n  color-scheme: light only;\n}');
+    expect(css).toContain(':root[data-theme="dark"] {\n  color-scheme: dark;');
     expect(css).toContain(":root:not([data-theme=\"light\"])");
     expect(css).toContain(":root[data-theme=\"dark\"]");
     expect(css).toContain("--k-accent-shade-1:");

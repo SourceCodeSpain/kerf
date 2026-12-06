@@ -683,7 +683,10 @@ export function buildCss(usage: Usage, sys: System): string {
       `--k-font-mono: ${fontStack(sys.mono, MONO)}`,
     ]),
     `@media (prefers-color-scheme: dark) {\n${rule(':root:not([data-theme="light"])', dark).replace(/^/gm, "  ")}\n}`,
-    rule(':root[data-theme="light"]', ["color-scheme: light"]),
+    // "only": a page forced light (a reader's own choice, say) is never
+    // darkened by the browser, as Safari's Adaptive Dark Mode and Chrome's
+    // Auto Dark Theme do to light pages, with colours Kerf hasn't checked.
+    rule(':root[data-theme="light"]', ["color-scheme: light only"]),
     rule(':root[data-theme="dark"]', ["color-scheme: dark", ...dark]),
     rule(":where(*, ::before, ::after)", ["box-sizing: border-box"]),
     // hidden hides, even on an element whose s= gives it a layout (stack,
