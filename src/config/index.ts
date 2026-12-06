@@ -25,8 +25,25 @@ export interface ComponentProps {
   /** Padding on the bottom only. */
   "pad-b"?: number;
   gap?: number;
+  /** Space between columns only. */
+  "gap-x"?: number;
+  /** Space between wrapped lines only. */
+  "gap-y"?: number;
   stack?: number;
   row?: number;
+  /** Offsets of a positioned element, from the space scale. */
+  top?: number;
+  bottom?: number;
+  start?: number;
+  end?: number;
+  /** Positioned in place, so absolute children sit inside it. */
+  relative?: boolean;
+  /** Placed over the nearest relative parent. */
+  absolute?: boolean;
+  /** This tall (a value from `widths`). */
+  height?: number;
+  /** Long lines wrap instead of scrolling. */
+  wrap?: boolean;
   /** Equal grid columns, 1 to 12. */
   grid?: number;
   /** Columns this item spans in a grid. */

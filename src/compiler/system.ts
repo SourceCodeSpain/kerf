@@ -9,7 +9,15 @@ export { DEFAULT_SPACE };
 export const DEFAULT_TEXT_STEPS = ["xs", "sm", "base", "lg", "xl", "2xl", "3xl"];
 export const DEFAULT_RADIUS = 4;
 
-export const SPACE_PROPS = ["pad", "pad-x", "pad-y", "pad-t", "pad-b", "gap", "stack", "row"] as const;
+export const SPACE_PROPS = [
+  "pad", "pad-x", "pad-y", "pad-t", "pad-b", "gap", "stack", "row",
+  // After row, so "row 16 gap-y 0" keeps a row's own gap between items and
+  // sets the one between wrapped lines.
+  "gap-x", "gap-y",
+  // Offsets of a positioned element (relative, absolute or sticky), from the
+  // space scale; start and end follow the reading direction.
+  "top", "bottom", "start", "end",
+] as const;
 export type SpaceProp = (typeof SPACE_PROPS)[number];
 
 export const WEIGHTS = { normal: 400, medium: 500, semibold: 600, bold: 700 } as const;
@@ -28,11 +36,15 @@ export type Weight = keyof typeof WEIGHTS;
  * popovertarget; an ordinary layout from the breakpoint that gives it one),
  * `prose` (styles everything inside: content from Markdown or a CMS),
  * `tabs` (a row of buttons, then a panel for each: one panel shows at a time
- * once kerf.js runs, and all of them, one after another, without it).
+ * once kerf.js runs, and all of them, one after another, without it),
+ * `relative` and `absolute` (position: absolute places an element over the
+ * nearest relative one, with top, bottom, start and end), `wrap` (long lines
+ * wrap instead of scrolling: a code block of prose, such as a prompt).
  */
 export const FLAGS = [
   "menu", "prose", "tabs", "screen", "center", "measure", "scroll", "sticky", "grow", "no-shrink",
   "mono", "italic", "uppercase", "truncate", "no-underline", "cover", "contain", "show", "hide", "visually-hidden",
+  "relative", "absolute", "wrap",
 ] as const;
 export type Flag = (typeof FLAGS)[number];
 export const isFlag = (p: string): p is Flag => (FLAGS as readonly string[]).includes(p);
@@ -48,8 +60,8 @@ export const MAX_CLAMP = 10;
 /** `shadow 1` (a hint of lift) to `shadow 3` (a panel floating over the page). */
 export const SHADOWS = [1, 2, 3] as const;
 
-/** Props that take a number: spacing, widths (`max 1024`), grid columns and shadows. */
-export const NUMBER_PROPS = [...SPACE_PROPS, "max", ...GRID_PROPS, "clamp", "shadow"] as const;
+/** Props that take a number: spacing, widths (`max 1024`), heights (`height 480`), grid columns and shadows. */
+export const NUMBER_PROPS = [...SPACE_PROPS, "max", "height", ...GRID_PROPS, "clamp", "shadow"] as const;
 export type NumberProp = (typeof NUMBER_PROPS)[number];
 
 /** Words that set display: on a menu they only belong at a breakpoint. */
@@ -109,7 +121,7 @@ export type ColourProp = (typeof COLOUR_PROPS)[number];
 /** One utility: a property and a validated value. Order of PROPS is CSS output order. */
 export type Atom =
   | { prop: Flag; value: true }
-  | { prop: SpaceProp | GridProp | "max"; value: number }
+  | { prop: SpaceProp | GridProp | "max" | "height"; value: number }
   | { prop: "align"; value: Align }
   | { prop: "justify"; value: Justify }
   | { prop: "text-align"; value: (typeof TEXT_ALIGN)[number] }
@@ -135,7 +147,10 @@ export const PROPS: readonly Prop[] = [
   "measure",
   "scroll",
   "sticky",
+  "relative",
+  "absolute",
   "max",
+  "height",
   ...SPACE_PROPS,
   ...GRID_PROPS,
   "grow",
@@ -150,6 +165,7 @@ export const PROPS: readonly Prop[] = [
   "text-align",
   "truncate",
   "clamp",
+  "wrap",
   "no-underline",
   "fg",
   "bg",
@@ -331,13 +347,14 @@ export function validateAtom(prop: Prop, value: unknown, sys: System): Atom | Pr
     if (value === true || value === "" || value === undefined) return { prop, value: true };
     return { message: `${prop} takes no value (got ${JSON.stringify(value)})` };
   }
-  if (prop === "max") {
+  // Heights use the width scale too: one set of sizes for boxes either way.
+  if (prop === "max" || prop === "height") {
     const n = typeof value === "number" ? value : Number(value);
     if (value === undefined || value === "" || !Number.isFinite(n)) {
-      return { message: `max needs a value from the width scale (${sys.widths.join(", ")})` };
+      return { message: `${prop} needs a value from the width scale (${sys.widths.join(", ")})` };
     }
     if (!sys.widths.includes(n)) {
-      return { message: `max ${n} — not in width scale`, suggestion: nearestInScale(n, sys.widths) };
+      return { message: `${prop} ${n} — not in width scale`, suggestion: nearestInScale(n, sys.widths) };
     }
     return { prop, value: n };
   }

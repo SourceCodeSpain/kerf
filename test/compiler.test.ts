@@ -211,7 +211,7 @@ describe("layout flags: screen and center", () => {
     const r = one(`<body s="screen center">\n<main class="k-center">x</main>\n<p s="screen 16">y</p>\n</body>`);
     expect(r.html).toContain(`<body class="k-screen k-center">`);
     expect(r.diagnostics.map((d) => [d.line, d.message])).toEqual([
-      [3, "16 — a number needs a property before it (pad, pad-x, pad-y, pad-t, pad-b, gap, stack, row, max, grid, span, clamp, shadow)"],
+      [3, "16 — a number needs a property before it (pad, pad-x, pad-y, pad-t, pad-b, gap, stack, row, gap-x, gap-y, top, bottom, start, end, max, height, grid, span, clamp, shadow)"],
     ]);
     expect(r.css).toContain(".k-screen {\n  min-height: 100vh;\n  min-height: 100dvh;\n}");
     expect(r.css).toContain(".k-center {\n  display: grid;\n  place-items: center;\n}");
@@ -720,5 +720,68 @@ describe("links and controls for touch and keyboard", () => {
 
   test("code blocks are a step smaller than the text around them", () => {
     expect(one(`<pre><code>x</code></pre>`).css).toMatch(/:where\(pre\) \{[^}]*font-size: 0\.875em;/);
+  });
+});
+
+describe("position, one gap of two, height and wrap", () => {
+  test("absolute inside relative, with offsets from the space scale in the reading direction", () => {
+    const r = one(`<div s="relative"><button s="absolute top 8 end 8">Copy</button></div>`);
+    expect(r.diagnostics).toEqual([]);
+    expect(r.html).toContain(`class="k-absolute k-top-8 k-end-8"`);
+    expect(r.css).toContain(".k-relative {\n  position: relative;\n}");
+    expect(r.css).toContain(".k-absolute {\n  position: absolute;\n}");
+    expect(r.css).toContain(".k-top-8 {\n  inset-block-start: 0.5rem;\n}");
+    expect(r.css).toContain(".k-end-8 {\n  inset-inline-end: 0.5rem;\n}");
+    expect(parseS("top 13", sys).problems[0]?.message).toBe("top 13 — not in space scale");
+  });
+
+  test("an offset after sticky moves where it sticks", () => {
+    const r = one(`<nav s="sticky top 64">x</nav>`);
+    expect(r.diagnostics).toEqual([]);
+    expect(r.css.indexOf(".k-sticky")).toBeLessThan(r.css.indexOf(".k-top-64"));
+  });
+
+  test("an offset without a position does nothing: an error, with the fix", () => {
+    const r = one(`<p s="top 8 md:end 16">x</p>`);
+    expect(r.diagnostics.map((d) => d.message)).toEqual([
+      "top 8 moves only a positioned element — add absolute, relative or sticky",
+      "md:end 16 moves only a positioned element — add absolute, relative or sticky",
+    ]);
+    expect(r.diagnostics[0]!.suggestion).toBe("absolute top 8");
+  });
+
+  test("gap-x and gap-y set one gap: a row's lines, or a grid's columns", () => {
+    const r = one(`<ul s="row 16 gap-y 0"><li>a</li></ul><div s="grid 2 gap-x 16 md:gap-y 24">b</div>`);
+    expect(r.diagnostics).toEqual([]);
+    expect(r.css).toContain(".k-gap-y-0 {\n  row-gap: 0;\n}");
+    expect(r.css).toContain(".k-gap-x-16 {\n  column-gap: 1rem;\n}");
+    expect(r.css.indexOf(".k-row-16 {")).toBeLessThan(r.css.indexOf(".k-gap-y-0 {"));
+  });
+
+  test("the gap a layout already sets is changed with its number", () => {
+    const r = one(`<ul s="row 16 gap-x 8"><li>a</li></ul><div s="stack 8 gap-y 16 gap-x 8">b</div>`);
+    expect(r.diagnostics.map((d) => [d.message, d.suggestion])).toEqual([
+      ["gap-x 8 with row 16 — row already sets the space between items", "row 8"],
+      ["gap-y 16 with stack 8 — stack already sets the space between children", "stack 16"],
+      ["gap-x 8 with stack 8 — a stack is one column, with no space across to set", "stack 8"],
+    ]);
+  });
+
+  test("height takes the width scale", () => {
+    const r = one(`<iframe title="Preview" s="height 480"></iframe>`);
+    expect(r.diagnostics).toEqual([]);
+    expect(r.css).toContain(".k-height-480 {\n  height: 30rem;\n}");
+    expect(parseS("height 400", sys).problems[0]).toEqual({ message: "height 400 — not in width scale", suggestion: "nearest: 320 or 480" });
+  });
+
+  test("wrap: long lines wrap instead of scrolling, after truncate", () => {
+    const r = one(`<pre s="wrap"><code>a long prompt</code></pre>`);
+    expect(r.diagnostics).toEqual([]);
+    expect(r.css).toContain(".k-wrap {\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}");
+  });
+
+  test("anything made focusable gets the focus ring", () => {
+    const { css } = one(`<p>x</p>`);
+    expect(css).toContain(':where([tabindex]:not([tabindex="-1"])):focus-visible {\n  outline: 2px solid var(--k-accent);\n  outline-offset: 2px;\n}');
   });
 });

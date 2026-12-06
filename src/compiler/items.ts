@@ -93,6 +93,10 @@ const HOVER_ONLY = `hover: changes colours, corners and shadows only (${HOVER_PR
  *   hover:bg-accent     on hover and keyboard focus (colours and round only)
  *   menu md:row 24      a popover panel of links; a row from md up
  *   prose               everything inside on the system: Markdown, CMS content
+ *   relative  absolute  position; with top, bottom, start, end 8 (space scale)
+ *   row 16 gap-y 0      one gap of two: across (gap-x) or between lines (gap-y)
+ *   height 480          this tall, from the width scale
+ *   wrap                long lines wrap (a code block of prose)
  */
 export function parseS(value: string, sys: System): Parsed {
   const tokens = value.trim().split(/\s+/).filter(Boolean);

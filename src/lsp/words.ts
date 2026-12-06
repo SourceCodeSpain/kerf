@@ -80,7 +80,7 @@ const isNumber = (t: string) => /^\d+$/.test(t);
 /** The values a prop takes, for the word after it. */
 function valuesFor(prop: string, sys: System): string[] | undefined {
   if ((SPACE_PROPS as readonly string[]).includes(prop)) return sys.space.map(String);
-  if (prop === "max") return sys.widths.map(String);
+  if (prop === "max" || prop === "height") return sys.widths.map(String);
   if ((GRID_PROPS as readonly string[]).includes(prop)) return Array.from({ length: MAX_COLUMNS }, (_, i) => String(i + 1));
   if (prop === "shadow") return SHADOWS.map(String);
   if (isKeywordProp(prop)) return [...KEYWORD_PROPS[prop]];
@@ -156,6 +156,9 @@ const FLAG_DETAIL: Record<string, string> = {
   show: "show again (after hide)",
   hide: "display: none",
   "visually-hidden": "for screen readers only; shown on focus",
+  relative: "a place for absolute children to sit in",
+  absolute: "placed over the nearest relative parent (top, end…)",
+  wrap: "long lines wrap instead of scrolling",
 };
 
 const PROP_DETAIL: Record<string, string> = {
@@ -165,6 +168,13 @@ const PROP_DETAIL: Record<string, string> = {
   "pad-t": "padding top",
   "pad-b": "padding bottom",
   gap: "space between children",
+  "gap-x": "space between columns",
+  "gap-y": "space between wrapped lines",
+  top: "offset from the top (relative, absolute or sticky)",
+  bottom: "offset from the bottom (relative, absolute or sticky)",
+  start: "offset from the start side (relative, absolute or sticky)",
+  end: "offset from the end side (relative, absolute or sticky)",
+  height: "this tall, from the width scale",
   stack: "children in a column",
   row: "children in a row that wraps",
   grid: "equal columns",
@@ -269,7 +279,7 @@ export function completionsAt(value: string, cursor: number, sys: System): { ite
 
 function valueDetail(prop: string, v: string): string | undefined {
   if ((SPACE_PROPS as readonly string[]).includes(prop)) return `${Number(v) / 16}rem (${v}px)`;
-  if (prop === "max") return `${v}px`;
+  if (prop === "max" || prop === "height") return `${v}px`;
   if (prop === "grid") return `${v} column${v === "1" ? "" : "s"}`;
   if (prop === "align" && (ALIGN as readonly string[]).includes(v)) return `align-items: ${v === "start" || v === "end" ? `flex-${v}` : v}`;
   if (prop === "justify" && (JUSTIFY as readonly string[]).includes(v)) return `justify-content: ${v === "between" ? "space-between" : v}`;

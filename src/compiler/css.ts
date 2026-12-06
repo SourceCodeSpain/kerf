@@ -127,6 +127,28 @@ export function atomDeclarations(a: Atom, sys: System): string[] {
       return [`padding-block-end: ${rem(a.value)}`];
     case "gap":
       return [`gap: ${rem(a.value)}`];
+    case "gap-x":
+      return [`column-gap: ${rem(a.value)}`];
+    case "gap-y":
+      return [`row-gap: ${rem(a.value)}`];
+    case "top":
+      return [`inset-block-start: ${rem(a.value)}`];
+    case "bottom":
+      return [`inset-block-end: ${rem(a.value)}`];
+    case "start":
+      return [`inset-inline-start: ${rem(a.value)}`];
+    case "end":
+      return [`inset-inline-end: ${rem(a.value)}`];
+    case "relative":
+      return ["position: relative"];
+    case "absolute":
+      return ["position: absolute"];
+    case "height":
+      return [`height: ${rem(a.value)}`];
+    case "wrap":
+      // Long lines wrap at spaces, and a long word or URL breaks rather
+      // than widening the page.
+      return ["white-space: pre-wrap", "overflow-wrap: anywhere"];
     // stack, row and grid set every property the others do, so
     // "stack 16 md:row 24 lg:grid 3" switches cleanly at each breakpoint.
     // Their default alignment yields to an explicit "align" via --k-align,
@@ -678,6 +700,10 @@ export function buildCss(usage: Usage, sys: System): string {
     rule(":where(a[href]:hover)", ["text-decoration-thickness: 2px"]),
     // The same focus ring as buttons and fields, instead of the browser's thin default.
     rule(":where(a[href]):focus-visible", [`outline: 2px solid ${ring}`, "outline-offset: 2px", "border-radius: 2px"]),
+    // Anything else made focusable, such as a code block or table that
+    // scrolls sideways (tabindex="0", so the keyboard can scroll it), gets the
+    // same ring.
+    rule(':where([tabindex]:not([tabindex="-1"])):focus-visible', [`outline: 2px solid ${ring}`, "outline-offset: 2px"]),
     // Links in a <nav> are known to be links by where they are (WCAG 1.4.1
     // covers links in text): no underline until hovered. The current page
     // stands out in the text colour, bold.

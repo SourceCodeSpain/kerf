@@ -481,6 +481,34 @@ export function compileHtml(
         suggestion: `${p}${layout.prop} ${gap.value}`,
       }], line);
     }
+    // gap-x and gap-y set one of a layout's two gaps. A row's own gap is
+    // between its items (gap-x), a stack's between its children (gap-y): that
+    // one is changed with the layout's number. A stack has no columns.
+    for (const [key, one] of seen) {
+      const [at, prop] = key.split(":") as [string, string];
+      if (prop !== "gap-x" && prop !== "gap-y") continue;
+      const stack = seen.get(`${at}:stack`);
+      const row = seen.get(`${at}:row`);
+      const p = at ? `${at}:` : "";
+      if (row && prop === "gap-x") {
+        report([{ message: `${p}gap-x ${one.value} with ${p}row ${row.value} — row already sets the space between items`, suggestion: `${p}row ${one.value}` }], line);
+      } else if (stack && prop === "gap-y") {
+        report([{ message: `${p}gap-y ${one.value} with ${p}stack ${stack.value} — stack already sets the space between children`, suggestion: `${p}stack ${one.value}` }], line);
+      } else if (stack && prop === "gap-x") {
+        report([{ message: `${p}gap-x ${one.value} with ${p}stack ${stack.value} — a stack is one column, with no space across to set`, suggestion: `${p}stack ${stack.value}` }], line);
+      }
+    }
+    // An offset moves a positioned element only: without relative, absolute
+    // or sticky (at any width) it does nothing.
+    const positioned = [...seen.keys()].some((k) => /:(relative|absolute|sticky)$/.test(k));
+    if (!positioned) {
+      for (const [key, offset] of seen) {
+        const [at, prop] = key.split(":") as [string, string];
+        if (!["top", "bottom", "start", "end"].includes(prop)) continue;
+        const p = at ? `${at}:` : "";
+        report([{ message: `${p}${prop} ${offset.value} moves only a positioned element — add absolute, relative or sticky`, suggestion: `absolute ${p}${prop} ${offset.value}` }], line);
+      }
+    }
     // show is display: revert, so on an element that is also a stack/row/grid
     // it would undo that layout. The layout itself already shows the element.
     const show = items.find((i) => i.kind === "atom" && i.atom.prop === "show") as
