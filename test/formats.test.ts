@@ -73,6 +73,14 @@ describe("server templates", () => {
     expect(r.html).toContain(`class="<?= esc_attr(implode(' ', get_post_class())) ?> k-stack-16"`);
   });
 
+  test("WordPress block markup: k- classes in a block's className are checked and get CSS", () => {
+    const src = `<!-- wp:post-title {"isLink":true,"className":"k-text-2xl k-weight-bold"} /-->\n<!-- wp:post-date {"className":"k-pad-13"} /-->\n<!-- just a comment {"className":"k-pad-15"} -->`;
+    const r = one("templates/index.html", src);
+    expect(r.messages).toEqual([`2: class "k-pad-13": pad 13 — not in space scale`]);
+    expect(r.css).toContain(".k-text-2xl");
+    expect(r.html).toBe(src);
+  });
+
   test("Blade, Twig, ERB and Handlebars", () => {
     const cases: Array<[string, string]> = [
       ["v.blade.php", `@if($user)\n<a href="{{ route('home') }}" s="button primary" @click="go">{{ $user->name }}</a>\n@endif {!! $html !!} {{-- <p s="pad 13"> --}}`],

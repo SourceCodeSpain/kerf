@@ -1181,10 +1181,23 @@ export function compileHtml(
     }
   }
 
+  // WordPress block markup keeps a block's settings in a comment, and the
+  // classes of blocks without an element of their own (a post title, a
+  // navigation) can only go there: <!-- wp:post-title {"className":"k-text-2xl"} /-->.
+  const blockClasses: Array<[number, number]> = [];
+  if (format !== "jsx") {
+    for (const c of source.matchAll(/<!--\s*wp:[a-z0-9/-]+\s+(\{[\s\S]*?\})\s*\/?-->/g)) {
+      for (const v of c[1]!.matchAll(/"className"\s*:\s*"([^"]*)"/g)) {
+        const start = c.index! + c[0].indexOf(c[1]!) + v.index! + v[0].indexOf(v[1]!, v[0].indexOf(":"));
+        blockClasses.push([start, start + v[1]!.length]);
+      }
+    }
+  }
   // k- classes written in template code (a PHP variable, a JSX condition, a
-  // Vue :class): checked and included in the CSS, without the contrast check,
-  // since what they end up on is only known at runtime.
-  for (const [s, e] of masked.code) {
+  // Vue :class) or in a block's settings: checked and included in the CSS,
+  // without the contrast check, since what they end up on is only known at
+  // runtime.
+  for (const [s, e] of [...masked.code, ...blockClasses]) {
     for (const m of source.slice(s, e).matchAll(CODE_CLASS)) {
       const r = parseClasses(m[0], sys, { partial: true });
       report(r.problems, s + m.index!);
