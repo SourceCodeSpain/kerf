@@ -31,6 +31,9 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+          # Otherwise git keeps pushing as github-actions[bot], whatever
+          # token the tag push below gives it.
+          persist-credentials: false
 
       - name: Release if due
         env:
