@@ -34,7 +34,11 @@ Start the title with what kind of change it is, a colon and a space:
 | `hotfix` | something broken in the latest release that can't wait for the next one | `hotfix: kerf build crashes on an empty file` |
 | `chore` | tooling, CI and dependencies | `chore: test on Node 26` |
 
-A scope is fine too: `feat(lsp): …`. A check labels the pull request from the title, and fails with an explanation if the type is missing; edit the title and it runs again. Pull requests are squash-merged, so the title becomes the commit message on `main`, and the release notes are grouped by type.
+A scope is fine too: `feat(lsp): …`.
+
+The description says what the change does and why, under **What and why** in the template: a sentence or two is enough, and link the issue if there is one.
+
+A check labels the pull request from the title, and fails if the type or the description is missing, with a comment that explains what to add; edit the pull request and it runs again. Pull requests are squash-merged, so the title becomes the commit message on `main`, and the release notes are grouped by type.
 
 Kerf releases at most once a day, so people aren't asked to update every few hours. Finished work goes out in the next release; `hotfix` is the exception, for a release that is broken.
 

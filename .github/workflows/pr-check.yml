@@ -1,0 +1,31 @@
+name: PR check
+
+# Every pull request has a title that starts with its type (feat, fix, docs,
+# hotfix or chore) and a description of what it changes and why. The rules
+# are in .github/scripts/pr-rules.cjs. pr-labels.yml labels the pull request
+# and explains any problem in a comment once this has run.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: PR title and description
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+      - uses: actions/github-script@v9
+        with:
+          script: |
+            const rules = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/pr-rules.cjs`);
+            const pr = context.payload.pull_request;
+            const list = rules.problems(pr);
+            if (list.length) {
+              await core.summary.addRaw(rules.explain(list, "CONTRIBUTING.md")).write();
+              core.setFailed(list.join(" ").replace(/\*\*|`/g, ""));
+            } else core.info(`${rules.typeOf(pr.title)}, with a description`);
