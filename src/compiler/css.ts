@@ -27,6 +27,8 @@ export interface Usage {
   responsive: Map<string, Map<string, Atom>>;
   /** Atom class name -> atom, for hover:bg-accent and the like. */
   hover: Map<string, Atom>;
+  /** current: utilities, for the element with aria-current. */
+  current: Map<string, Atom>;
   /** Breakpoint -> layout classes of menus that become an ordinary layout there. */
   menuInline: Map<string, Set<string>>;
   /** Markup has form fields, so the stylesheet includes their base styles. */
@@ -43,13 +45,13 @@ export interface Usage {
 }
 
 export function emptyUsage(): Usage {
-  return { components: new Map(), atoms: new Map(), responsive: new Map(), hover: new Map(), menuInline: new Map(), fields: false, code: false, tables: false, disclosures: false, dialogs: false, vars: new Set() };
+  return { components: new Map(), atoms: new Map(), responsive: new Map(), hover: new Map(), current: new Map(), menuInline: new Map(), fields: false, code: false, tables: false, disclosures: false, dialogs: false, vars: new Set() };
 }
 
-/** Record a utility: at a breakpoint, on hover, or everywhere. */
-export function useAtom(usage: Usage, atom: Atom, bp?: string, state?: "hover"): void {
+/** Record a utility: at a breakpoint, on hover or the current item, or everywhere. */
+export function useAtom(usage: Usage, atom: Atom, bp?: string, state?: "hover" | "current"): void {
   if (state) {
-    usage.hover.set(atomClass(atom, state), atom);
+    usage[state].set(atomClass(atom, state), atom);
     return;
   }
   if (!bp) {
@@ -67,6 +69,7 @@ export function mergeUsage(usages: Iterable<Usage>): Usage {
   for (const u of usages) {
     for (const [k, a] of u.atoms) out.atoms.set(k, a);
     for (const [k, a] of u.hover) out.hover.set(k, a);
+    for (const [k, a] of u.current) out.current.set(k, a);
     for (const [bp, classes] of u.menuInline) {
       const set = out.menuInline.get(bp) ?? new Set<string>();
       classes.forEach((c) => set.add(c));
@@ -469,6 +472,17 @@ function fieldRules(sys: System): string[] {
       `height: ${rem(20)}`,
       "margin: 0",
     ]),
+    // The label around a checkbox or radio is its tap target: a whole row,
+    // tall enough for a finger, the box centred against the first line.
+    rule(":where(label:has(> input[type=checkbox], > input[type=radio]))", [
+      "display: flex",
+      "align-items: center",
+      `gap: ${rem(8)}`,
+      `min-height: ${rem(sys.tapTarget)}`,
+      "cursor: pointer",
+    ]),
+    // A slider's thumb is small; its box is as tall as any other control.
+    rule(":where(input[type=range])", [`accent-color: ${ring}`, `min-height: ${rem(sys.tapTarget)}`, "margin: 0"]),
   ];
 }
 
@@ -814,6 +828,14 @@ export function buildCss(usage: Usage, sys: System): string {
     }
     blocks.push(...focus);
     blocks.push(`@media (hover: hover) {\n${pointer.join("\n\n").replace(/^(?=.)/gm, "  ")}\n}`);
+  }
+
+  // current: on the element marked aria-current (aria-current="false" isn't).
+  if (usage.current.size) {
+    const currents = [...usage.current.values()].sort((x, y) => order(x) - order(y));
+    for (const a of currents) {
+      blocks.push(rule(`.${atomClass(a, "current")}[aria-current]:not([aria-current="false"])`, hoverDeclarations(a, sys)));
+    }
   }
 
   // State changes fade in, for people who haven't asked for less motion.

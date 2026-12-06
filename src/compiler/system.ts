@@ -113,6 +113,14 @@ export type Round = (typeof ROUNDS)[number];
  */
 export const HOVER_PROPS = ["fg", "bg", "border", "border-t", "border-b", "round", "shadow"] as const;
 export const HOVER = "hover";
+/**
+ * `current:` applies on the element marked aria-current (the page or step
+ * you're on), such as a link in a docs sidebar. Same words as hover:.
+ */
+export const CURRENT = "current";
+export const STATES = [HOVER, CURRENT] as const;
+export type State = (typeof STATES)[number];
+export const isState = (p: string): p is State => (STATES as readonly string[]).includes(p);
 
 /** Props that take a colour role: text, background, and borders (all sides, top, bottom). */
 export const COLOUR_PROPS = ["fg", "bg", "border", "border-t", "border-b"] as const;
@@ -477,7 +485,7 @@ function recipeKeyProblem(component: string, key: string, value: unknown): Probl
   if (colon > 0) {
     const prefix = key.slice(0, colon);
     const prop = key.slice(colon + 1);
-    const what = prefix === HOVER ? "hover:" : "a breakpoint";
+    const what = isState(prefix) ? `${prefix}:` : "a breakpoint";
     return { message: `"${key}": recipes can't take ${what}`, suggestion: RECIPE_KEYS.includes(prop) ? inS(`${prefix}:${word(prop)}`) : undefined };
   }
   if (NOT_IN_RECIPES.has(key)) return { message: `"${key}" only works in s=, not in a recipe`, suggestion: inS(word(key)) };
@@ -570,8 +578,8 @@ export function buildSystem(
   // Breakpoint names end at the first dash in a class (k-md-pad-16), so no
   // dashes, and they can't be a utility word.
   for (const { name, px } of system.breakpoints) {
-    if (!/^[a-z][a-z0-9]*$/.test(name) || (PROPS as readonly string[]).includes(name) || name === HOVER) {
-      diagnostics.push(err(`breakpoints.${name} — use lowercase letters and digits, not a utility name or "hover" (e.g. sm, md, tablet)`));
+    if (!/^[a-z][a-z0-9]*$/.test(name) || (PROPS as readonly string[]).includes(name) || isState(name)) {
+      diagnostics.push(err(`breakpoints.${name} — use lowercase letters and digits, not a utility name, "hover" or "current" (e.g. sm, md, tablet)`));
     }
     if (!(Number.isFinite(px) && px > 0)) {
       diagnostics.push(err(`breakpoints.${name} — must be a width in px greater than 0, got ${JSON.stringify(px)}`));

@@ -23,7 +23,7 @@ describe("dialog", () => {
   });
 
   test("a dialog needs a name", () => {
-    expect(one(`<dialog><form method="dialog"><button>Close</button></form></dialog>`).found).toEqual([
+    expect(one(`<dialog><form method="dialog"><button s="button">Close</button></form></dialog>`).found).toEqual([
       [1, "dialogs", "error", "<dialog> has no name: a screen reader announces it when it opens"],
     ]);
   });
@@ -32,20 +32,20 @@ describe("dialog", () => {
     expect(one(`<dialog aria-label="Help"><p>Hi</p></dialog>`).found).toEqual([
       [1, "dialogs", "warning", "<dialog> has no close button: Escape works, but touch and mouse users need one"],
     ]);
-    expect(one(`<dialog id="d" aria-label="Help"><button command="close" commandfor="d">Close</button></dialog>`).found).toEqual([]);
-    expect(one(`<dialog aria-label="Help"><form><button formmethod="dialog">OK</button></form></dialog>`).found).toEqual([]);
+    expect(one(`<dialog id="d" aria-label="Help"><button command="close" commandfor="d" s="button">Close</button></dialog>`).found).toEqual([]);
+    expect(one(`<dialog aria-label="Help"><form><button formmethod="dialog" s="button">OK</button></form></dialog>`).found).toEqual([]);
   });
 
   test("its content is checked on its own surface, not the section it sits in", () => {
     // fg-text-muted on accent fails, but the dialog's panel is the surface.
-    const r = one(`<section s="bg-accent on-accent"><dialog aria-label="x"><p s="text-muted">Hi</p><form method="dialog"><button>Close</button></form></dialog></section>`);
+    const r = one(`<section s="bg-accent on-accent"><dialog aria-label="x"><p s="text-muted">Hi</p><form method="dialog"><button s="button">Close</button></form></dialog></section>`);
     expect(r.found).toEqual([]);
   });
 });
 
 describe("dialog colours", () => {
   test("a dialog's own background is used for its content", () => {
-    const r = compile(config, [{ path: "p.html", source: `<dialog aria-label="x" s="bg-accent"><p>Hi</p><form method="dialog"><button>Close</button></form></dialog>` }]);
+    const r = compile(config, [{ path: "p.html", source: `<dialog aria-label="x" s="bg-accent"><p>Hi</p><form method="dialog"><button s="button">Close</button></form></dialog>` }]);
     expect(r.diagnostics.map((d) => d.message)).toEqual([expect.stringContaining("fg:text on bg:accent")]);
   });
 });

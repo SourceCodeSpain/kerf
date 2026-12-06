@@ -224,6 +224,7 @@ function words(sys: System): Completion[] {
   }
   for (const b of sys.breakpoints) out.push({ label: `${b.name}:`, kind: "prefix", detail: `from ${b.px}px up`, again: true, rank: 5 });
   out.push({ label: "hover:", kind: "prefix", detail: "on hover and keyboard focus", again: true, rank: 5 });
+  out.push({ label: "current:", kind: "prefix", detail: "on the element with aria-current (the page you're on)", again: true, rank: 5 });
   return out;
 }
 
@@ -270,7 +271,7 @@ export function completionsAt(value: string, cursor: number, sys: System): { ite
 
   const [prefix] = split(typed);
   if (prefix !== undefined && typed.includes(":")) {
-    const isHover = prefix === "hover";
+    const isHover = prefix === "hover" || prefix === "current";
     const fits = words(sys).filter(isHover ? onHover : atBreakpoint);
     return { items: fits.map((c) => ({ ...c, label: `${prefix}:${c.label}` })), from };
   }

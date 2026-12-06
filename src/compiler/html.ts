@@ -1,5 +1,5 @@
 import { parse, parseFragment, type DefaultTreeAdapterMap } from "parse5";
-import { checkPair } from "../check/index.js";
+import { checkPair, checkTapTarget } from "../check/index.js";
 import { closest, has } from "../util.js";
 import type { Diagnostic } from "../diagnostics.js";
 import { useAtom, type Usage } from "./css.js";
@@ -25,6 +25,12 @@ interface Context {
   inText?: boolean;
   /** Breakpoints this element or an ancestor is hidden from (md:hide). */
   hiddenAt?: string[];
+  /** An ancestor is relative, absolute or sticky: absolute children are placed against it. */
+  positioned?: boolean;
+  /** Set by element() for visit(): this element has a background of its own. */
+  ownBg?: boolean;
+  /** Set by element() for visit(): this element has an interactive component. */
+  interactive?: boolean;
 }
 
 interface Edit {
@@ -187,6 +193,64 @@ export function compileHtml(
     let childInLabel = inLabel;
     if (isElement(node)) {
       next = element(node, ctx);
+      const { ownBg, interactive } = next;
+      next = { ...next, ownBg: undefined, interactive: undefined };
+      const at = node.sourceCodeLocation?.startTag ?? node.sourceCodeLocation;
+      // Code blocks and inline code have a background of their own (base
+      // styles) but take their text colour from around them: on-accent text
+      // from a bg-accent section would sit on the raised surface.
+      const parentTag = node.parentNode && isElement(node.parentNode) ? node.parentNode.tagName : "";
+      const codeBox = node.tagName === "pre" || (node.tagName === "code" && parentTag !== "pre");
+      if (codeBox && !ownBg && has(sys.theme.roles, "surface-raised")) {
+        const d = checkPair(next.fg, "surface-raised", sys.theme, { level: sys.level, large: isLargeText(next.px, next.weight) });
+        if (d) {
+          diagnostics.push({
+            ...d,
+            ...where(at),
+            message: `<${node.tagName}> has the raised surface behind it but takes its text colour from around it: ${d.message}`,
+            suggestion: `s="bg-surface-raised text" on the <${node.tagName}>, or ${d.suggestion ?? "a text colour that reads on it"}`,
+          });
+        }
+        next = { ...next, bg: "surface-raised", hoverBg: undefined };
+      }
+      // A button needs a component: on its own it is the browser's grey box,
+      // not themed, and shorter than a finger. The buttons of a tab list are
+      // styled by tabs.
+      const type = attr(node, "type")?.value.toLowerCase() ?? "";
+      const isButton = node.tagName === "button" || (node.tagName === "input" && ["submit", "button", "reset"].includes(type));
+      const inTabList = (() => {
+        const list = node.parentNode;
+        const tabs = list && isElement(list) ? list.parentNode : undefined;
+        if (!tabs || !isElement(tabs) || !isElement(list as Node)) return false;
+        const first = tabs.childNodes.find(isElement);
+        const words = `${attr(tabs, "s")?.value ?? ""} ${attr(tabs, "class")?.value ?? ""}`;
+        return first === list && /(^|\s)(k-)?tabs(\s|$)/.test(words);
+      })();
+      if (isButton && !interactive && !inTabList && !opaque(node)) {
+        diagnostics.push({
+          rule: "tap-target",
+          severity: "error",
+          ...where(at),
+          message: `<${node.tagName}${node.tagName === "input" ? ` type="${type}"` : ""}> has no component: it isn't themed or tall enough to tap (${sys.tapTarget}px)`,
+          suggestion: `s="button"`,
+        });
+      }
+      // A checkbox or radio is 20px: its label is what makes it tall enough
+      // to tap, and only a label it sits inside counts (label[for] beside it
+      // leaves the box itself small).
+      if (node.tagName === "input" && (type === "checkbox" || type === "radio") && !opaque(node)) {
+        let up: Node | undefined = node.parentNode as Node | undefined;
+        while (up && isElement(up) && up.tagName !== "label") up = up.parentNode as Node | undefined;
+        if (!up || !isElement(up)) {
+          diagnostics.push({
+            rule: "tap-target",
+            severity: "error",
+            ...where(at),
+            message: `<input type="${type}"> isn't inside its <label>: the box alone is too small to tap (${sys.tapTarget}px)`,
+            suggestion: `<label><input type="${type}"> …text…</label>`,
+          });
+        }
+      }
       const target = attr(node, "popovertarget")?.value;
       if (target) {
         openers.push({
@@ -451,8 +515,9 @@ export function compileHtml(
     /** Base (all widths) utilities by prop; breakpoint ones are tracked separately. */
     const atoms = new Map<string, Atom>();
     const atBreakpoints: Array<{ atom: Atom; bp: string }> = [];
-    /** hover: utilities by prop. */
+    /** hover: and current: utilities by prop. */
     const onHover = new Map<string, Atom>();
+    const onCurrent = new Map<string, Atom>();
     const seen = new Map<string, Atom>();
     const components = items.filter((i) => i.kind === "component");
     for (const item of items) {
@@ -464,7 +529,8 @@ export function compileHtml(
         report([{ message: `${where}${item.atom.prop} set twice (${prev.value} and ${item.atom.value})` }], line);
       }
       seen.set(key, item.atom);
-      if (item.state) onHover.set(item.atom.prop, item.atom);
+      if (item.state === "hover") onHover.set(item.atom.prop, item.atom);
+      else if (item.state === "current") onCurrent.set(item.atom.prop, item.atom);
       else if (item.bp) atBreakpoints.push({ atom: item.atom, bp: item.bp });
       else atoms.set(item.atom.prop, item.atom);
     }
@@ -508,6 +574,15 @@ export function compileHtml(
         const p = at ? `${at}:` : "";
         report([{ message: `${p}${prop} ${offset.value} moves only a positioned element — add absolute, relative or sticky`, suggestion: `absolute ${p}${prop} ${offset.value}` }], line);
       }
+    }
+    // absolute is placed against the nearest positioned ancestor; with none,
+    // against the page, which is never what a layout means.
+    const absolute = [...seen.keys()].find((k) => k.endsWith(":absolute"));
+    if (absolute && !ctx.positioned) {
+      report([{
+        message: `${absolute.startsWith(":") ? "" : absolute.slice(0, absolute.indexOf(":") + 1)}absolute has no relative parent: it would be placed against the page`,
+        suggestion: "relative on the element it belongs over",
+      }], line);
     }
     // show is display: revert, so on an element that is also a stack/row/grid
     // it would undo that layout. The layout itself already shows the element.
@@ -672,7 +747,57 @@ export function compileHtml(
         });
       }
     }
+    // current: the element's colours while it is the current page or step.
+    const currentFg = onCurrent.get("fg")?.value as string | undefined;
+    const currentBg = onCurrent.get("bg")?.value as string | undefined;
+    if (currentFg || currentBg) {
+      // A link with aria-current in a nav turns the text colour (base styles);
+      // elsewhere it keeps its own.
+      const fgs = currentFg ? [currentFg] : linkColour ? ["text", "text-link"] : [next.fg];
+      for (const f of fgs) {
+        const d = checkPair(f, currentBg ?? next.bg, sys.theme, { level: sys.level, large });
+        if (d) {
+          diagnostics.push({ ...d, ...where(line), message: `current: ${d.message}`, suggestion: d.suggestion && `current:${d.suggestion}` });
+          break;
+        }
+      }
+    }
+
+    // An interactive component's tap target is checked in the config; padding
+    // or a text size in s= changes it, so it's measured again here, at every
+    // width, with the smallest size it reaches.
+    if (def?.interactive) {
+      const resizes = (p: string) => ["pad", "pad-y", "pad-t", "pad-b", "text"].includes(p);
+      const overrides = items.filter((i): i is Extract<Item, { kind: "atom" }> => i.kind === "atom" && !i.state && resizes(i.atom.prop));
+      if (overrides.length) {
+        const side = (vals: Map<string, number>, s: "pad-t" | "pad-b") => vals.get(s) ?? vals.get("pad-y") ?? vals.get("pad") ?? 0;
+        const vals = new Map<string, number>();
+        for (const k of ["pad", "pad-y", "pad-t", "pad-b"] as const) if (typeof props[k] === "number") vals.set(k, props[k] as number);
+        let step = sys.text.get(props.text ?? "") ?? sys.baseStep;
+        const states: Array<{ padY: number; step: typeof step }> = [];
+        const apply = (bp?: string) => {
+          for (const o of overrides.filter((i) => i.bp === bp)) {
+            if (o.atom.prop === "text") step = sys.text.get(o.atom.value as string) ?? step;
+            else vals.set(o.atom.prop, o.atom.value as number);
+          }
+          states.push({ padY: Math.min(side(vals, "pad-t"), side(vals, "pad-b")), step });
+        };
+        apply(undefined);
+        for (const b of sys.breakpoints) apply(b.name);
+        const border = props.border || atoms.has("border") ? 1 : 0;
+        const worst = states.reduce((w, st) => (st.step.minPx * st.step.lineHeight + 2 * st.padY < w.step.minPx * w.step.lineHeight + 2 * w.padY ? st : w));
+        const d = checkTapTarget(
+          { fontSize: worst.step.minPx, lineHeight: worst.step.lineHeight, padY: worst.padY, border },
+          { min: sys.tapTarget, space: sys.space, name: [comp!.name, ...comp!.variants].join(" ") },
+        );
+        if (d) diagnostics.push({ ...d, ...where(line) });
+      }
+    }
+
     next.hoverBg = hoverBg ?? parentHoverBg;
+    next.ownBg = !!(bg ?? props.bg);
+    next.interactive = !!def?.interactive;
+    if (["relative", "absolute", "sticky"].some((p) => seen.has(`:${p}`) || [...seen.keys()].some((k) => k.endsWith(`:${p}`)))) next.positioned = true;
     const hides = items.flatMap((i) => (i.kind === "atom" && i.atom.prop === "hide" && i.bp ? [i.bp] : []));
     if (hides.length) next.hiddenAt = [...(ctx.hiddenAt ?? []), ...hides];
     return next;

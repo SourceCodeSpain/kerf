@@ -68,7 +68,7 @@ describe("hover: words", () => {
 
   test("a breakpoint can't be called hover", () => {
     const { diagnostics } = buildSystem({ brand: { hue: 250 }, breakpoints: { hover: 600 } });
-    expect(diagnostics.map((d) => d.message)).toContain(`breakpoints.hover — use lowercase letters and digits, not a utility name or "hover" (e.g. sm, md, tablet)`);
+    expect(diagnostics.map((d) => d.message)).toContain(`breakpoints.hover — use lowercase letters and digits, not a utility name, "hover" or "current" (e.g. sm, md, tablet)`);
   });
 });
 

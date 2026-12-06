@@ -725,9 +725,9 @@ describe("links and controls for touch and keyboard", () => {
 
 describe("position, one gap of two, height and wrap", () => {
   test("absolute inside relative, with offsets from the space scale in the reading direction", () => {
-    const r = one(`<div s="relative"><button s="absolute top 8 end 8">Copy</button></div>`);
+    const r = one(`<div s="relative"><button s="button sm absolute top 8 end 8">Copy</button></div>`);
     expect(r.diagnostics).toEqual([]);
-    expect(r.html).toContain(`class="k-absolute k-top-8 k-end-8"`);
+    expect(r.html).toContain(`class="k-button k-text-sm k-absolute k-top-8 k-end-8"`);
     expect(r.css).toContain(".k-relative {\n  position: relative;\n}");
     expect(r.css).toContain(".k-absolute {\n  position: absolute;\n}");
     expect(r.css).toContain(".k-top-8 {\n  inset-block-start: 0.5rem;\n}");
@@ -783,5 +783,65 @@ describe("position, one gap of two, height and wrap", () => {
   test("anything made focusable gets the focus ring", () => {
     const { css } = one(`<p>x</p>`);
     expect(css).toContain(':where([tabindex]:not([tabindex="-1"])):focus-visible {\n  outline: 2px solid var(--k-accent);\n  outline-offset: 2px;\n}');
+  });
+});
+
+describe("strict: what s= can't get around", () => {
+  const messages = (src: string) => one(src).diagnostics.map((d) => d.message);
+
+  test("absolute needs a positioned parent, at any depth", () => {
+    expect(messages(`<div><span s="absolute top 8">x</span></div>`)).toEqual([
+      "absolute has no relative parent: it would be placed against the page",
+    ]);
+    expect(messages(`<div s="relative"><p><span s="absolute top 8">x</span></p></div>`)).toEqual([]);
+    expect(messages(`<nav s="sticky"><span s="absolute end 0">x</span></nav>`)).toEqual([]);
+  });
+
+  test("a button needs a component; a tab list's buttons are styled by tabs", () => {
+    const r = one(`<button>Go</button><input type="submit" value="Send"><button s="button">Ok</button>`);
+    expect(r.diagnostics.map((d) => [d.rule, d.message, d.suggestion])).toEqual([
+      ["tap-target", "<button> has no component: it isn't themed or tall enough to tap (44px)", `s="button"`],
+      ["tap-target", `<input type="submit"> has no component: it isn't themed or tall enough to tap (44px)`, `s="button"`],
+    ]);
+    const tabs = `<div s="tabs"><div aria-label="Plans"><button>A</button><button>B</button></div><section>a</section><section>b</section></div>`;
+    expect(one(tabs).diagnostics.filter((d) => d.rule === "tap-target")).toEqual([]);
+  });
+
+  test("a checkbox or radio sits inside its label, which is the tap target", () => {
+    const r = one(`<input type="checkbox" id="a" name="a"><label for="a">News</label><label><input type="radio" name="b"> Yes</label>`);
+    expect(r.diagnostics.filter((d) => d.rule === "tap-target").map((d) => d.message)).toEqual([
+      `<input type="checkbox"> isn't inside its <label>: the box alone is too small to tap (44px)`,
+    ]);
+    expect(r.css).toContain("label:has(> input[type=checkbox], > input[type=radio])");
+    expect(r.css).toMatch(/input\[type=range\]\)\s*\{[^}]*min-height: 2\.75rem/);
+  });
+
+  test("padding or text in s= that makes a component too short to tap is an error, at any width", () => {
+    expect(messages(`<button s="button sm">Copy</button>`)).toEqual([]);
+    const r = one(`<button s="button sm pad-y 4">Copy</button><a href="/" s="button md:pad-y 8">Go</a>`);
+    expect(r.diagnostics.map((d) => [d.message, d.suggestion])).toEqual([
+      ["button — tap target 29.2px tall, needs 44px", "pad-y 12"],
+      ["button — tap target 42px tall, needs 44px", "pad-y 12"],
+    ]);
+  });
+
+  test("code takes its text colour from around it but has a background of its own", () => {
+    const r = one(`<section s="bg-accent on-accent"><pre><code>npm i</code></pre><p>Run <code>kerf</code></p></section>`);
+    expect(r.diagnostics.map((d) => d.message.split(":")[0])).toEqual([
+      "<pre> has the raised surface behind it but takes its text colour from around it",
+      "<code> has the raised surface behind it but takes its text colour from around it",
+    ]);
+    expect(r.diagnostics[0]!.suggestion).toMatch(/^s="bg-surface-raised text" on the <pre>/);
+    expect(messages(`<section s="bg-accent on-accent"><pre s="bg-surface-raised text"><code>npm i</code></pre></section>`)).toEqual([]);
+  });
+
+  test("current: colours on the element marked aria-current, checked like hover", () => {
+    const r = one(`<nav><a href="/" aria-current="page" s="current:bg-surface-raised">Home</a></nav>`);
+    expect(r.diagnostics).toEqual([]);
+    expect(r.html).toContain(`class="k-current-bg-surface-raised"`);
+    expect(r.css).toContain('.k-current-bg-surface-raised[aria-current]:not([aria-current="false"]) {\n  background-color: var(--k-surface-raised);\n}');
+    expect(messages(`<a href="/" s="current:bg-accent">x</a>`)[0]).toMatch(/^current: fg:text on bg:accent/);
+    expect(parseS("current:pad 8", sys).problems[0]!.message).toMatch(/current: changes colours, corners and shadows only/);
+    expect(parseS("md:current:bg-accent", sys).problems[0]!.message).toMatch(/current can't change by breakpoint/);
   });
 });

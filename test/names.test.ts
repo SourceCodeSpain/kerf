@@ -17,7 +17,7 @@ describe("names", () => {
         `<a href="/">Home</a><a href="/x"><img src="x.png" alt="Cart"></a><a href="/y" aria-label="Search"><svg></svg></a>`,
         `<a href="/z"><span class="k-visually-hidden">Close</span><svg aria-hidden="true"></svg></a>`,
         `<a href="/s"><svg><title>Settings</title></svg></a><a name="top"></a>`,
-        `<button>Send</button><button title="Menu"><svg></svg></button><input type="button" value="Go"><input type="submit">`,
+        `<button s="button">Send</button><button title="Menu" s="button"><svg></svg></button><input type="button" value="Go" s="button"><input type="submit" s="button">`,
       ].join("\n"),
     );
     expect(r.found).toEqual([]);
@@ -25,7 +25,7 @@ describe("names", () => {
 
   test("missing names are errors", () => {
     const r = one(
-      [`<img src="a.png">`, `<a href="/cart"><svg></svg></a>`, `<a href="/x"><img src="x.png" alt=""></a>`, `<button><span aria-hidden="true">×</span></button>`, `<input type="image" src="go.png">`].join("\n"),
+      [`<img src="a.png">`, `<a href="/cart"><svg></svg></a>`, `<a href="/x"><img src="x.png" alt=""></a>`, `<button s="button"><span aria-hidden="true">×</span></button>`, `<input type="image" src="go.png">`].join("\n"),
     );
     expect(r.found).toEqual([
       [1, "names", "error", "<img> has no alt"],
@@ -39,8 +39,8 @@ describe("names", () => {
 
   test("template code and components may supply a name", () => {
     expect(one(`<a href="/"><?= $label ?></a><img src="a.png" <?= $attrs ?>>`, "a.php").found).toEqual([]);
-    expect(one(`export default () => <><a href="/">{label}</a><button><Icon /></button><img src="a" alt={alt} /></>`, "a.jsx").found).toEqual([]);
-    expect(one(`<template><a href="/"><slot /></a><button>{{ t }}</button></template>`, "a.vue").found).toEqual([]);
+    expect(one(`export default () => <><a href="/">{label}</a><button s="button"><Icon /></button><img src="a" alt={alt} /></>`, "a.jsx").found).toEqual([]);
+    expect(one(`<template><a href="/"><slot /></a><button s="button">{{ t }}</button></template>`, "a.vue").found).toEqual([]);
   });
 });
 

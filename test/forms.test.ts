@@ -17,7 +17,7 @@ describe("labels", () => {
         `<input aria-label="Search" type="search">`,
         `<span id="l">Notes</span><textarea aria-labelledby="l"></textarea>`,
         `<select title="Country"><option>UK</option></select>`,
-        `<input type="hidden" name="t"><input type="submit" value="Send">`,
+        `<input type="hidden" name="t"><input type="submit" value="Send" s="button">`,
         `<label><input type="checkbox"> Remember me</label>`,
       ].join("\n"),
     );

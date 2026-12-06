@@ -129,12 +129,12 @@ export function locate(line: string, d: Pick<Diagnostic, "message" | "suggestion
 
   // Contrast: "fg:text-muted on bg:accent …" → "on-accent". When the text
   // colour is written on this element, swap it; when it's inherited, add it.
-  const hover = d.message.startsWith("hover: ");
-  const pair = /^(?:hover: )?fg:(\S+) on bg:\S+/.exec(d.message);
+  const state = /^(hover|current): /.exec(d.message)?.[1];
+  const pair = /^(?:(?:hover|current): )?fg:(\S+) on bg:\S+/.exec(d.message);
   // A role, or (from Kerf before 0.7.2) the same with fg: in front.
-  const to = d.suggestion && /^(?:hover:|fg:)?(\S+)$/.exec(d.suggestion);
+  const to = d.suggestion && /^(?:hover:|current:|fg:)?(\S+)$/.exec(d.suggestion);
   if (pair && to) {
-    const word = (role: string) => (hover ? `hover:${role}` : role);
+    const word = (role: string) => (state ? `${state}:${role}` : role);
     const own = findIn(line, word(pair[1]!));
     if (own) return { ...own, fixes: [change(own, word(to[1]!))] };
     const values = sValuesIn(line);
