@@ -66,4 +66,20 @@ describe("headings", () => {
     expect(one(`<h3>Card</h3><h4>Detail</h4>`).found).toEqual([]);
     expect(one(`<h3>Card</h3><h5>Detail</h5>`).found).toEqual([[1, "headings", "warning", "<h5> after <h3> skips a level"]]);
   });
+
+  test("an empty heading is a warning", () => {
+    const empty = (tag: string) => [1, "headings", "warning", `<${tag}> is empty: a screen reader announces a heading with nothing in it`];
+    expect(one(`<h2></h2>`).found).toEqual([empty("h2")]);
+    expect(one(`<h3>  </h3>`).found).toEqual([empty("h3")]);
+    expect(one(`<h2><img src="a.png" alt="" width="1" height="1"></h2>`).found).toEqual([empty("h2")]);
+    expect(one(`<h2><svg viewBox="0 0 1 1"></svg></h2>`).found).toEqual([empty("h2")]);
+  });
+
+  test("a heading filled by template code, an image's alt or a label isn't empty", () => {
+    expect(one(`<h2><?= $title ?></h2>\n<h2><?php the_title(); ?></h2>`, "a.php").found).toEqual([]);
+    expect(one(`<h2>{{ $t }}</h2>`, "a.blade.php").found).toEqual([]);
+    expect(one(`export const A = () => <><h2>{t}</h2><h2><Title /></h2></>;`, "A.tsx").found).toEqual([]);
+    expect(one(`<h2><img src="a.png" alt="Kerf" width="1" height="1"></h2>`).found).toEqual([]);
+    expect(one(`<h2 aria-label="Results"></h2><h2 hidden></h2><h2><span s="visually-hidden">Menu</span></h2>`).found).toEqual([]);
+  });
 });

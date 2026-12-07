@@ -1125,6 +1125,11 @@ export function compileHtml(
             fail("headings", level === 0 ? `the page starts at <${tag}>, not <h1>` : `<${tag}> after <h${level}> skips a level`, `<h${level + 1}>, and s="…" for its size`, "warning");
           }
           level = n;
+          // An empty heading is still announced as one, with nothing to say
+          // (WCAG 1.3.1, 2.4.6). A warning: a script may fill it in later.
+          if (!hidden(el) && !named(el)) {
+            fail("headings", `<${tag}> is empty: a screen reader announces a heading with nothing in it`, `text in it, or no <${tag}> at all (s="…" sizes any text)`, "warning");
+          }
         }
       }
       if (isElement(node) && opaque(node)) return;
