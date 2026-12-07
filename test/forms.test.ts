@@ -92,7 +92,14 @@ describe("images", () => {
   test("media never overflows its container", () => {
     const { css } = one(`<img src="a.png" alt="">`);
     expect(css).toContain(":where(img, video) {\n  max-width: 100%;\n  height: auto;\n}");
-    expect(css).toContain(":where(svg, canvas, iframe) {\n  max-width: 100%;\n}");
+    expect(css).toContain(":where(svg, canvas) {\n  max-width: 100%;\n}");
     expect(css).toContain(":where(figure) {\n  margin-inline: 0;\n}");
+  });
+
+  test("an iframe has no browser border, and a border word still adds one", () => {
+    const { css } = one(`<iframe src="/a" title="A map" s="border-border"></iframe>`);
+    expect(css).toContain(":where(iframe) {\n  max-width: 100%;\n  border: 0;\n}");
+    // Zero specificity: the word's rule wins, wherever it is in the file.
+    expect(css).toMatch(/\.k-border-border \{\n  border: 1px solid var\(--k-border\);\n\}/);
   });
 });

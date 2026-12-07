@@ -737,7 +737,11 @@ export function buildCss(usage: Usage, sys: System): string {
     listLayoutRule(usage),
     // Media never wider than its container: a big image would make a phone page scroll sideways.
     rule(":where(img, video)", ["max-width: 100%", "height: auto"]),
-    rule(":where(svg, canvas, iframe)", ["max-width: 100%"]),
+    rule(":where(svg, canvas)", ["max-width: 100%"]),
+    // An iframe's 2px inset border is a browser default nobody picks: it looks
+    // dated and takes 4px off the page inside (768 becomes 764, below md:).
+    // border-border and the like still add one.
+    rule(":where(iframe)", ["max-width: 100%", "border: 0"]),
     // A figure's 40px side indent would squeeze its image in any layout; space comes from stack and gap.
     rule(":where(figure)", ["margin-inline: 0"]),
     ...(usage.fields ? fieldRules(sys) : []),
