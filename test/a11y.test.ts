@@ -64,7 +64,7 @@ describe("zoom", () => {
 
 describe("keyboard", () => {
   test("a positive tabindex is an error; 0 and -1 pass", () => {
-    expect(found(`<div tabindex="0">a</div><div tabindex="-1">b</div>\n<button tabindex="3">Save</button>`, undefined, ["keyboard"])).toEqual([
+    expect(found(`<div tabindex="0" role="region" aria-label="Log">a</div><div tabindex="-1">b</div>\n<button tabindex="3">Save</button>`, undefined, ["keyboard"])).toEqual([
       [2, "keyboard", "error", `tabindex="3" moves it ahead of everything else in keyboard order`, `tabindex="0", and move it in the page to change the order`],
     ]);
   });

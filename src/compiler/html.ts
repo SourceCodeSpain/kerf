@@ -1,6 +1,7 @@
 import { parse, parseFragment, type DefaultTreeAdapterMap } from "parse5";
 import { checkPair, checkTapTarget } from "../check/index.js";
 import { closest, has } from "../util.js";
+import { ARIA_ATTRS, AUTOCOMPLETE_TOKENS, ROLES, UNNAMED_ELEMENTS, WIDGET_ROLES, badAutocomplete, badLang } from "./aria.js";
 import type { Diagnostic } from "../diagnostics.js";
 import { useAtom, useListLayout, type Usage } from "./css.js";
 import { BRACE_ATTRS, maskTemplate, type Format } from "./formats.js";
@@ -338,10 +339,79 @@ export function compileHtml(
 
   /** Every field needs a name a screen reader can announce. */
   const checkFields = () => {
+    // Radio buttons answer one question: a <fieldset>'s <legend> is how a
+    // screen reader hears it (WCAG 1.3.1).
+    const radios = new Map<string, typeof fields>();
+    for (const f of fields) {
+      const name = attr(f.el, "name");
+      if (f.el.tagName !== "input" || attr(f.el, "type")?.value.toLowerCase() !== "radio" || !name || isCodeAttr(f.el, name) || f.unknown) continue;
+      radios.set(name.value, [...(radios.get(name.value) ?? []), f]);
+    }
+    for (const [name, group] of radios) {
+      if (group.length < 2) continue;
+      const grouped = group.some(({ el }) => {
+        for (let p = el.parentNode as Node | null; p && isElement(p); p = p.parentNode as Node | null) {
+          if (p.tagName === "fieldset" || ["radiogroup", "group"].includes(attr(p, "role")?.value ?? "") || opaque(p)) return true;
+        }
+        return false;
+      });
+      if (!grouped) {
+        diagnostics.push({
+          rule: "forms",
+          severity: "warning",
+          ...where(group[0]!.at),
+          message: `radio buttons name="${name}" aren't in a <fieldset>: a screen reader reads each choice without the question it answers`,
+          suggestion: `<fieldset><legend>The question</legend> … </fieldset> around them`,
+        });
+      }
+    }
     for (const { el, at, inLabel, unknown } of fields) {
       // Fields for the person's own details say which detail they are, so
       // browsers, phones and password managers can fill them in (WCAG 1.3.5).
-      const token = !unknown && !attr(el, "autocomplete") && autocompleteFor(el);
+      const ac = attr(el, "autocomplete");
+      const token = !unknown && !ac && autocompleteFor(el);
+      if (ac && !isCodeAttr(el, ac)) {
+        const bad = badAutocomplete(ac.value);
+        const off = ac.value.trim().toLowerCase() === "off" && !unknown && autocompleteFor(el);
+        if (bad) {
+          const near = closest(bad.token, AUTOCOMPLETE_TOKENS);
+          diagnostics.push({
+            rule: "forms",
+            severity: "error",
+            ...where(at),
+            message: near === bad.token
+              ? `autocomplete="${ac.value}" has its words in an order browsers don't read, so they can't fill the field in`
+              : `autocomplete="${ac.value}": "${bad.token}" isn't a value browsers know, so they can't fill the field in`,
+            suggestion: near && near !== bad.token
+              ? `autocomplete="${ac.value.replace(bad.token, near)}"`
+              : `autocomplete="[section-…] [shipping|billing] [home|work|mobile] field", e.g. "shipping postal-code"; one field name, last`,
+          });
+        } else if (off) {
+          // Password managers fill and make up passwords (WCAG 3.3.8).
+          diagnostics.push({
+            rule: "forms",
+            severity: "warning",
+            ...where(at),
+            message: `autocomplete="off" on ${describeField(el)} stops browsers and password managers filling it in`,
+            suggestion: `autocomplete="${off}"`,
+          });
+        }
+      }
+      // Blocking paste stops people pasting a password or a code they were sent (WCAG 3.3.8).
+      const paste = el.attrs.find((a) => /^(onpaste|@paste|v-on:paste|on:paste|x-on:paste|\(paste\))(\.|$)/.test(a.name));
+      if (paste) {
+        const l = el.sourceCodeLocation?.attrs?.[paste.name];
+        const written = l ? source.slice(l.startOffset, l.endOffset) : paste.value;
+        if (/return\s+false|preventDefault|\.prevent\b/.test(written)) {
+          diagnostics.push({
+            rule: "forms",
+            severity: "error",
+            ...where(at),
+            message: `${describeField(el)} blocks pasting: people can't paste a password from their password manager, or a code they were sent`,
+            suggestion: `no ${paste.name}`,
+          });
+        }
+      }
       if (token) {
         diagnostics.push({
           rule: "forms",
@@ -450,11 +520,14 @@ export function compileHtml(
    * up in the browser, so what's checked here is the shape it needs.
    */
   let usesTabs = false;
+  /** The row of buttons in each s="tabs": kerf.js makes it a tablist, which takes a name. */
+  const tabRows = new Set<Element>();
   const checkTabs = (el: Element, at: Loc) => {
     usesTabs = true;
     const fail = (message: string, suggestion: string, severity: Diagnostic["severity"] = "error") =>
       diagnostics.push({ rule: "tabs", severity, ...where(at), message, suggestion });
     const kids = el.childNodes.filter(isElement);
+    if (kids[0]) tabRows.add(kids[0]);
     // Template code or components may add tabs or panels: count only what's knowable.
     const code = (n: Node): boolean => {
       if (isElement(n)) return opaque(n) || n.childNodes.some(code);
@@ -1135,10 +1208,201 @@ export function compileHtml(
       if (isElement(node) && opaque(node)) return;
       const kids = node.nodeName === "template" && "content" in node ? (node as DefaultTreeAdapterMap["template"]).content.childNodes : "childNodes" in node ? node.childNodes : [];
       // A label's field and a <details>' summary are meant to be inside them.
-      const holder = isElement(node) && ["a", "button"].includes(node.tagName) && interactive(node) ? node : inside;
+      const holder = isElement(node) && ["a", "button", "summary"].includes(node.tagName) && interactive(node) ? node : inside;
       kids.forEach((k) => walk(k, holder));
     };
     walk(root as Node);
+  };
+
+  /** Is the element hidden from sight, by hidden or a visually-hidden class? */
+  const unseen = (el: Element) =>
+    !!attr(el, "hidden") ||
+    /(^|\s)visually-hidden(\s|$)/.test(attr(el, "s")?.value ?? "") ||
+    /(^|\s)(k-visually-hidden|visually-hidden|sr-only|screen-reader-text)(\s|$)/.test(attr(el, "class")?.value ?? "");
+  /** The words on screen in an element; undefined when code or a component could change them. */
+  const visibleText = (el: Element): string | undefined => {
+    const loc = el.sourceCodeLocation;
+    if (loc && isCode(loc.startOffset, loc.endOffset)) return undefined;
+    let out = "";
+    const add = (n: Node): boolean => {
+      if (n.nodeName === "#text") {
+        out += (n as DefaultTreeAdapterMap["textNode"]).value;
+        return true;
+      }
+      if (!isElement(n) || hidden(n) || unseen(n)) return true;
+      if (opaque(n)) return false;
+      out += " ";
+      const ok = n.childNodes.every(add);
+      out += " ";
+      return ok;
+    };
+    return el.childNodes.every(add) ? out : undefined;
+  };
+  /** Lowercase words only, for comparing a label with the text on screen. */
+  const words = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const CLICK = /^(onclick|@click|v-on:click|on:click|x-on:click|\(click\))(\.|$)/;
+
+  /**
+   * ARIA and keyboard problems the browser hides: a misspelled role or
+   * aria-* attribute is ignored; a control inside aria-hidden is still
+   * tabbed to; a <div> with a click handler can't be reached from the
+   * keyboard. Also lists, landmarks, alt text, lang and meta refresh.
+   */
+  const checkAria = () => {
+    const landmarks = new Map<string, Element[]>();
+    const walk = (node: Node, hiddenBy?: Element, gone = false) => {
+      const kids = node.nodeName === "template" && "content" in node ? (node as DefaultTreeAdapterMap["template"]).content.childNodes : "childNodes" in node ? node.childNodes : [];
+      if (!isElement(node)) {
+        kids.forEach((k) => walk(k, hiddenBy, gone));
+        return;
+      }
+      if (opaque(node)) return;
+      const el = node;
+      const tag = el.tagName;
+      const at = el.sourceCodeLocation?.startTag ?? el.sourceCodeLocation;
+      const fail = (rule: Diagnostic["rule"], message: string, suggestion: string, severity: Diagnostic["severity"] = "error") =>
+        diagnostics.push({ rule, severity, ...where(at), message, suggestion });
+      const known = (name: string) => {
+        const a = attr(el, name);
+        return a && !isCodeAttr(el, a) ? a.value : undefined;
+      };
+      const roleAttr = attr(el, "role");
+      const role = known("role")?.trim().toLowerCase();
+      const roles = role?.split(/\s+/).filter(Boolean) ?? [];
+      const theRole = roles.find((r) => ROLES.has(r));
+      const tabAttr = attr(el, "tabindex");
+      const tabindex = tabAttr && !isCodeAttr(el, tabAttr) ? Number(tabAttr.value) : undefined;
+      const native = interactive(el) && !attr(el, "disabled");
+      const editable = !!attr(el, "contenteditable") && known("contenteditable") !== "false";
+      const focusable = tabAttr ? (tabindex === undefined ? false : tabindex >= 0) : native || editable;
+      const selfHidden = known("aria-hidden") === "true";
+      gone ||= !!attr(el, "hidden") || !!attr(el, "inert");
+
+      // A role the browser doesn't know is ignored: the element keeps its own.
+      if (roles.length && !theRole) {
+        const near = closest(roles[0]!, ROLES);
+        fail("aria", `role="${roleAttr!.value}" isn't a role: the browser ignores it`, near ? `role="${near}"` : `a role from WAI-ARIA, or no role`);
+      }
+      for (const a of el.attrs) {
+        const name = a.name.replace(/^(:|v-bind:)/, "");
+        if (name.startsWith("aria-") && !ARIA_ATTRS.has(name)) {
+          const near = closest(name, ARIA_ATTRS);
+          fail("aria", `${name} isn't an ARIA attribute: the browser ignores it`, near ? near : `an attribute from WAI-ARIA`);
+        }
+      }
+
+      // aria-hidden takes it away from screen readers, not from the keyboard.
+      const hider = selfHidden ? el : hiddenBy;
+      if (hider && focusable && !gone) {
+        const what = tag === "a" ? "link" : `<${tag}>`;
+        fail("aria", `${hider === el ? `aria-hidden="true" on a ${what} people can tab to` : `a ${what} inside aria-hidden="true"`}: keyboard users reach it, and a screen reader says nothing`, hider === el ? `no aria-hidden, or tabindex="-1" if it's a copy of a link that's also elsewhere` : `inert in place of aria-hidden on the <${hider.tagName}>, or tabindex="-1" on the ${what}`);
+      }
+
+      if (!selfHidden && !hiddenBy && !gone) {
+        // Only a mouse can use a control the keyboard can't reach.
+        if (!native && !editable && !roleAttr && !tabAttr && el.attrs.some((a) => CLICK.test(a.name)) && !["label", "body", "html", "form", "dialog", "details", "option"].includes(tag)) {
+          // A click handler on a list or a box of buttons is often event delegation.
+          const holdsControls = (n: Node): boolean => isElement(n) && (interactive(n) || opaque(n) || n.childNodes.some(holdsControls));
+          if (!el.childNodes.some(holdsControls)) {
+            fail("keyboard", `<${tag}> has a click handler, but a keyboard can't reach or press it`, `a <button type="button"> in place of the <${tag}> (s="…" styles it any way)`, "warning");
+          }
+        }
+        if (theRole && WIDGET_ROLES.has(theRole) && !native && !editable && !tabAttr) {
+          fail("keyboard", `role="${theRole}" on a <${tag}> the keyboard can't reach`, theRole === "button" || theRole === "link" ? `a real <${theRole === "button" ? 'button type="button"' : "a href"}> in place of the <${tag}>, or tabindex="0" and Enter${theRole === "button" ? " and Space" : ""} key handlers` : `tabindex="0", and key handlers for it`);
+        }
+        if (tabindex === 0 && !native && !editable && !roleAttr && !["pre", "dialog"].includes(tag)) {
+          fail("keyboard", `tabindex="0" on a <${tag}> with no role: keyboard users land on it, and a screen reader can't say what it is`, `role="region" and aria-label="…" for a box that scrolls; a <button> for something to press; or no tabindex`, "warning");
+        }
+        // Generic elements can't be named: screen readers often skip the label.
+        if (UNNAMED_ELEMENTS.has(tag) && !roleAttr && !tabRows.has(el) && ["aria-label", "aria-labelledby"].some((n) => hasValue(el, n))) {
+          const which = attr(el, "aria-label") ? "aria-label" : "aria-labelledby";
+          fail("aria", `${which} on a <${tag}> with no role: screen readers often skip it`, `text in it (s="visually-hidden" if it should only be heard), or a role that takes a name, like role="group" or role="img"`, "warning");
+        }
+        // Voice control users say the words they see (WCAG 2.5.3).
+        const label = known("aria-label");
+        if (label !== undefined && (["a", "button", "summary"].includes(tag) || ["button", "link", "checkbox", "switch", "tab", "menuitem", "option"].includes(theRole ?? ""))) {
+          const seen = visibleText(el);
+          const v = seen === undefined ? "" : words(seen);
+          if (/\p{L}/u.test(v) && !` ${words(label)} `.includes(` ${v} `)) {
+            fail("names", `aria-label="${label}" doesn't have the words on screen, "${seen!.replace(/\s+/g, " ").trim()}": voice control users say what they see, and it doesn't match`, `aria-label that starts with "${seen!.replace(/\s+/g, " ").trim()}", or no aria-label`);
+          }
+        }
+        if (tag === "svg" && roles.includes("img") && !named(el)) {
+          fail("names", `<svg role="img"> has no name: a screen reader says just "image"`, `aria-label="what it shows", or <title> as its first child`);
+        }
+        if (tag === "object" && !named(el)) {
+          fail("names", "<object> has no text: a screen reader can't say what it shows", `text inside it, e.g. <a href="report.pdf">The report (PDF)</a>, for people who can't see it`);
+        }
+        if (tag === "area" && attr(el, "href") && !hasValue(el, "alt") && !hasValue(el, "aria-label")) {
+          fail("names", "<area> has no alt: a screen reader reads out the link's address", `alt="where it goes"`);
+        }
+        const alt = tag === "img" ? known("alt")?.trim() : undefined;
+        if (alt) {
+          const prefix = /^(?:an? )?(image|picture|photo|photograph|graphic|icon) of\s+/i.exec(alt);
+          if (/\.(jpe?g|png|gif|webp|avif|svg|bmp|tiff?|heic)$/i.test(alt) || /^(img|dsc|dscn|dcim|pxl|image|photo|screenshot|screen shot)[-_ ]?\d+$/i.test(alt)) {
+            fail("names", `alt="${alt}" is a file name: a screen reader reads it out`, `alt="what the image shows", or alt="" if it's decoration`, "warning");
+          } else if (/^(image|picture|photo|graphic|img|icon|spacer|placeholder)$/i.test(alt)) {
+            fail("names", `alt="${alt}" doesn't say what it shows`, `alt="what the image shows", or alt="" if it's decoration`, "warning");
+          } else if (prefix) {
+            const rest = alt.slice(prefix[0].length);
+            fail("names", `alt="${alt}" starts with "${prefix[0].trim()}": screen readers already say it's an image`, `alt="${rest[0]!.toUpperCase()}${rest.slice(1)}"`, "warning");
+          }
+        }
+      }
+
+      for (const name of ["lang", "xml:lang"]) {
+        const v = known(name);
+        const bad = v !== undefined ? badLang(v) : undefined;
+        if (bad) fail("lang", `${name}="${v}" isn't a language code: screen readers can't pick the voice`, bad.fix ? `${name}="${bad.fix}"` : `a code like ${name}="en" or ${name}="es-ES"`);
+      }
+      if (tag === "meta" && known("http-equiv")?.toLowerCase() === "refresh") {
+        const content = known("content") ?? "";
+        const secs = Number(/^\s*(\d+)/.exec(content)?.[1] ?? 0);
+        // WCAG 2.2.1 allows an instant redirect, or a limit over 20 hours.
+        if (secs > 0 && secs < 72000) {
+          const moves = /url\s*=/i.test(content);
+          fail("timing", `the page ${moves ? "moves on" : "reloads"} after ${secs} second${secs === 1 ? "" : "s"}: people who read slowly, or with a screen reader, lose their place`, moves ? `a redirect from the server (301), or a link people choose to follow` : `no refresh, or a button that reloads what changed`);
+        }
+      }
+
+      // Two navs with no names are both just "navigation" in a list of landmarks.
+      const landmark = tag === "nav" || theRole === "navigation" ? "nav" : tag === "aside" || theRole === "complementary" ? "aside" : undefined;
+      if (landmark && !gone) landmarks.set(landmark, [...(landmarks.get(landmark) ?? []), el]);
+
+      // A screen reader counts a list's <li>s: anything else in it breaks the count.
+      if (["ul", "ol", "menu"].includes(tag) && (!roleAttr || role === "list")) {
+        for (const k of el.childNodes) {
+          if (!isElement(k) || ["li", "script", "template"].includes(k.tagName) || opaque(k)) continue;
+          const kr = attr(k, "role");
+          if (kr && (kr.value === "listitem" || isCodeAttr(k, kr))) continue;
+          diagnostics.push({ rule: "lists", severity: "error", ...where(k.sourceCodeLocation?.startTag ?? k.sourceCodeLocation), message: `<${k.tagName}> directly in a <${tag}>: a screen reader counts only <li>s as items`, suggestion: `<li> around it` });
+        }
+      }
+      if (tag === "li" && !roleAttr) {
+        const parent = el.parentNode as Node | null;
+        if (parent && isElement(parent) && !["ul", "ol", "menu"].includes(parent.tagName) && !opaque(parent) && !attr(parent, "role")) {
+          fail("lists", `<li> outside a list: a screen reader doesn't announce it as an item`, `<ul> or <ol> around it`);
+        }
+      }
+
+      kids.forEach((k) => walk(k, hider, gone));
+    };
+    walk(root as Node);
+
+    for (const [kind, els] of landmarks) {
+      if (els.length < 2) continue;
+      const word = kind === "nav" ? "navigation" : "complementary";
+      for (const el of els) {
+        if (["aria-label", "aria-labelledby", "title"].some((n) => hasValue(el, n))) continue;
+        diagnostics.push({
+          rule: "landmarks",
+          severity: "warning",
+          ...where(el.sourceCodeLocation?.startTag ?? el.sourceCodeLocation),
+          message: `${els.length} <${kind}>s here, and this one has no name: a screen reader lists each as just "${word}"`,
+          suggestion: kind === "nav" ? `aria-label="…", e.g. aria-label="Main" or aria-label="Breadcrumb"` : `aria-label="…", e.g. aria-label="Related posts"`,
+        });
+      }
+    }
   };
 
   /**
@@ -1330,6 +1594,7 @@ export function compileHtml(
   visit(root as Node, start);
   checkFields();
   checkNames();
+  checkAria();
   checkMenus();
   checkIds();
   checkCommands();

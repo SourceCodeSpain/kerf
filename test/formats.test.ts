@@ -107,7 +107,7 @@ describe("server templates", () => {
 
 describe("components", () => {
   test("Vue: static s= rewritten; :class strings scanned; :s is an error", () => {
-    const src = `<template>\n  <div s="pad 8" :class="{ 'k-hide': !open }" @click="toggle">{{ msg }}</div>\n  <p :s="size">x</p>\n</template>\n<script setup>\nconst size = "k-text-lg";\n</script>`;
+    const src = `<template>\n  <div s="pad 8" :class="{ 'k-hide': !open }">{{ msg }}</div>\n  <p :s="size">x</p>\n</template>\n<script setup>\nconst size = "k-text-lg";\n</script>`;
     const r = one("App.vue", src);
     expect(r.html).toContain(`<div class="k-pad-8" :class="{ 'k-hide': !open }"`);
     expect(r.css).toContain(".k-hide {");
