@@ -5,7 +5,7 @@ import type { Diagnostic } from "../diagnostics.js";
 import { useAtom, type Usage } from "./css.js";
 import { BRACE_ATTRS, maskTemplate, type Format } from "./formats.js";
 import { atomClass, itemClasses, parseClasses, parseS, type Item } from "./items.js";
-import { DISPLAY_PROPS, WEIGHTS, componentProps, isFlag, isLargeText, type Atom, type Problem, type System } from "./system.js";
+import { DISPLAY_PROPS, WEIGHTS, componentProps, isFlag, isLargeText, lineHeightFor, type Atom, type Problem, type System } from "./system.js";
 
 type Node = DefaultTreeAdapterMap["node"];
 type Element = DefaultTreeAdapterMap["element"];
@@ -31,6 +31,10 @@ interface Context {
   ownBg?: boolean;
   /** Set by element() for visit(): this element has an interactive component. */
   interactive?: boolean;
+  /** The nearest element with a layout word, and the vertical gap it puts between its children. */
+  layout?: { el: Element; gapY: number; kind: "stack" | "row" | "grid" };
+  /** Inside a menu: its links are made tall enough by the menu's own CSS. */
+  inMenu?: boolean;
 }
 
 interface Edit {
@@ -470,6 +474,8 @@ export function compileHtml(
     }
   };
 
+  /** Lists of small links already warned about: one warning each. */
+  const smallLinkLists = new Set<Element>();
   const element = (el: Element, ctx: Context): Context => {
     let sAttr = el.attrs.find((a) => a.name === "s");
     const classAttr = el.attrs.find((a) => classNames.includes(a.name));
@@ -509,10 +515,55 @@ export function compileHtml(
       }
     };
 
+    // A link on its own (in a list or a row of links, not in a sentence) is a
+    // tap target too. WCAG 2.5.8 (AA) wants 24px, or room around a smaller one:
+    // 24px from its centre to the next link's. Button-style links have their
+    // own, stricter check; links in a menu or a <nav> are made 44px tall.
+    const checkLinkSize = (c: Context, padY: number) => {
+      if (!isLink || c.inText || c.inMenu || el.attrs.some((a) => a.name === "hidden" || (a.name === "aria-hidden" && a.value === "true"))) return;
+      const parent = el.parentNode as Element | undefined;
+      if (!parent || !isElement(parent)) return;
+      // Links in a <nav> are made 44px tall by the base CSS.
+      for (let up: Node | null = parent; up && isElement(up); up = (up as Element).parentNode as Node | null) {
+        if (up.tagName === "nav") return;
+      }
+      if (parent.childNodes.some((n) => n.nodeName === "#text" && (n as { value?: string }).value?.trim())) return;
+      // An image or icon decides the link's size: not measured here.
+      if (el.childNodes.some(function sized(n: Node): boolean {
+        return isElement(n) && (["img", "svg", "picture", "video", "canvas", "iframe"].includes(n.tagName) || opaque(n) || n.childNodes.some(sized));
+      })) return;
+      const container = parent.tagName === "li" ? (parent.parentNode as Element | undefined) : parent;
+      if (!container || !isElement(container)) return;
+      const items = container.childNodes.filter((n) => isElement(n) && n.tagName !== "template" && n.tagName !== "script");
+      if (items.length < 2) return;
+      const height = c.px * lineHeightFor(c.px) + 2 * padY;
+      if (smallLinkLists.has(container)) return;
+      const layout = c.layout?.el === container ? c.layout : undefined;
+      const gap = layout?.gapY ?? 0;
+      const min = 24;
+      if (height >= min - 1e-6 || height + gap >= min - 1e-6) return;
+      const pad = sys.space.find((v) => height + 2 * v >= min - 1e-6);
+      const room = sys.space.find((v) => height + v >= min - 1e-6);
+      const shown = Number(height.toFixed(1));
+      diagnostics.push({
+        rule: "tap-target",
+        severity: "warning",
+        ...where(loc),
+        message: `links — tap targets ${shown}px tall, ${gap}px apart: too close to tap the right one (needs 24px tall, or 24px between their centres)`,
+        suggestion: [
+          pad !== undefined ? `pad-y ${pad} on the links` : undefined,
+          room !== undefined ? `${layout && layout.kind !== "stack" ? `gap-y ${room}` : `stack ${room}`} on the ${container.tagName === "ul" || container.tagName === "ol" ? "list" : "container"}` : undefined,
+          "a bigger text size",
+        ].filter(Boolean).join(", or "),
+      });
+      smallLinkLists.add(container);
+    };
+
     if (!sAttr && !classAttr?.value.includes("k-")) {
       // A dynamic s= is left in place (already reported).
       if (!isLink) return ctx;
       checkLink(ctx, ctx.hoverBg);
+      checkLinkSize(ctx, 0);
       return { ...ctx, fg: "text-link" };
     }
 
@@ -694,6 +745,16 @@ export function compileHtml(
       px: Math.min(...sizes),
       weight: Math.min(...weights),
     };
+    // What a link inside needs to know: the gap between this element's
+    // children, and whether it's a menu.
+    const num = (k: string) => (typeof atoms.get(k)?.value === "number" ? (atoms.get(k)!.value as number) : undefined);
+    const gapY = atoms.has("stack") ? num("stack") : atoms.has("row") ? (num("gap-y") ?? num("gap") ?? num("row")) : atoms.has("grid") ? (num("gap-y") ?? num("gap") ?? 0) : undefined;
+    if (gapY !== undefined) next.layout = { el, gapY, kind: atoms.has("stack") ? "stack" : atoms.has("row") ? "row" : "grid" };
+    if (atoms.has("menu")) next.inMenu = true;
+    if (!comp && !atoms.has("visually-hidden")) {
+      const side = (k: "pad-t" | "pad-b") => num(k) ?? num("pad-y") ?? num("pad") ?? 0;
+      checkLinkSize(next, Math.min(side("pad-t"), side("pad-b")));
+    }
 
     const setsColour = fg || bg || props.fg || props.bg;
     const ownBg = bg ?? props.bg;

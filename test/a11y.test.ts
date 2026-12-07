@@ -180,6 +180,32 @@ describe("focus: sticky headers", () => {
   });
 });
 
+describe("tap targets: small links", () => {
+  const small = (rules = ["tap-target"]) => (src: string) => found(src, undefined, rules);
+  const check = small();
+  test("a list of small links packed together is one warning, with the fixes", () => {
+    expect(check(`<ul s="sm"><li><a href="/a">Alpha</a></li><li><a href="/b">Beta</a></li></ul>`)).toEqual([
+      [1, "tap-target", "warning", "links — tap targets 19.2px tall, 0px apart: too close to tap the right one (needs 24px tall, or 24px between their centres)", "pad-y 4 on the links, or stack 8 on the list, or a bigger text size"],
+    ]);
+    expect(check(`<ul s="row 16 gap-y 0 sm"><li><a href="/a">A</a></li><li><a href="/b">B</a></li></ul>`)[0]![4]).toBe("pad-y 4 on the links, or gap-y 8 on the list, or a bigger text size");
+  });
+
+  test("enough room between them, or tall enough, passes (WCAG 2.5.8)", () => {
+    expect(check(`<ul s="stack 8 sm"><li><a href="/a">A</a></li><li><a href="/b">B</a></li></ul>`)).toEqual([]);
+    expect(check(`<ul s="sm"><li><a href="/a" s="pad-y 4">A</a></li><li><a href="/b" s="pad-y 4">B</a></li></ul>`)).toEqual([]);
+    expect(check(`<ul><li><a href="/a">A</a></li><li><a href="/b">B</a></li></ul>`)).toEqual([]);
+  });
+
+  test("links in a sentence, buttons, menus, image links and a lone link are left alone", () => {
+    expect(check(`<p s="sm">Read <a href="/x">the docs</a> or <a href="/y">the FAQ</a>.</p>`)).toEqual([]);
+    expect(check(`<ul s="sm"><li>See <a href="/a">this</a></li><li><a href="/b">Beta</a> and more</li></ul>`)).toEqual([]);
+    expect(check(`<ul s="sm"><li><a href="/a" s="button">A</a></li><li><a href="/b"><img src="i.png" alt="B" width="16" height="16"></a></li></ul>`)).toEqual([]);
+    expect(check(`<button popovertarget="m" s="button">Menu</button><ul id="m" popover s="menu sm"><li><a href="/a">A</a></li><li><a href="/b">B</a></li></ul>`)).toEqual([]);
+    expect(check(`<ul s="sm"><li><a href="/solo">Only one</a></li></ul>`)).toEqual([]);
+    expect(check(`<nav aria-label="More"><ul s="row 16 gap-y 0 sm"><li><a href="/a">A</a></li><li><a href="/b">B</a></li></ul></nav>`)).toEqual([]);
+  });
+});
+
 describe("links: vague text", () => {
   test("text that says nothing on its own is a warning", () => {
     const r = found(`<a href="/a">Read more</a>\n<a href="/b">Click here.</a>\n<a href="/c">Read more<span class="k-visually-hidden"> about pricing</span></a>\n<a href="/d" aria-label="Read more about plans">Read more</a>\n<a href="/e">Pricing</a>`, undefined, ["links"]);
