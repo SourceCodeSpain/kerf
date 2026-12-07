@@ -3,6 +3,14 @@ import { checkPair, checkTapTarget } from "../check/index.js";
 import { closest, has } from "../util.js";
 import { ARIA_ATTRS, AUTOCOMPLETE_TOKENS, ROLES, UNNAMED_ELEMENTS, WIDGET_ROLES, badAutocomplete, badLang } from "./aria.js";
 import type { Diagnostic } from "../diagnostics.js";
+
+/**
+ * Checks new in this release report warnings, which become errors in the
+ * next: an update never fails a build that passed the day before.
+ */
+const STRICT_FROM = "0.13";
+/** A new check's error, as a warning until STRICT_FROM. */
+const soon = (d: Diagnostic): Diagnostic => (d.severity === "error" ? { ...d, severity: "warning", becomesError: STRICT_FROM } : d);
 import { useAtom, useListLayout, type Usage } from "./css.js";
 import { BRACE_ATTRS, maskTemplate, type Format } from "./formats.js";
 import { atomClass, itemClasses, parseClasses, parseS, type Item } from "./items.js";
@@ -159,10 +167,10 @@ export function compileHtml(
   const lineStarts = [0];
   for (let i = 0; i < source.length; i++) if (source[i] === "\n") lineStarts.push(i + 1);
   /** File and line of an offset (or of a parse5 location). */
-  const where = (at: Loc | number): { file: string; line?: number } => {
+  const where = (at: Loc | number): { file: string; line?: number; offset?: number } => {
     const offset = typeof at === "number" ? at : at?.startOffset;
     if (offset === undefined) return { file };
-    if (locate) return locate(offset);
+    if (locate) return { ...locate(offset), offset };
     let lo = 0;
     let hi = lineStarts.length - 1;
     while (lo < hi) {
@@ -170,7 +178,7 @@ export function compileHtml(
       if (lineStarts[mid]! <= offset) lo = mid;
       else hi = mid - 1;
     }
-    return { file, line: lo + 1 };
+    return { file, line: lo + 1, offset };
   };
   // JSX writes className (class works in Preact and Solid, so either is read).
   const classNames = format === "jsx" ? ["classname", "class"] : ["class"];
@@ -375,7 +383,7 @@ export function compileHtml(
         const off = ac.value.trim().toLowerCase() === "off" && !unknown && autocompleteFor(el);
         if (bad) {
           const near = closest(bad.token, AUTOCOMPLETE_TOKENS);
-          diagnostics.push({
+          diagnostics.push(soon({
             rule: "forms",
             severity: "error",
             ...where(at),
@@ -385,7 +393,7 @@ export function compileHtml(
             suggestion: near && near !== bad.token
               ? `autocomplete="${ac.value.replace(bad.token, near)}"`
               : `autocomplete="[section-…] [shipping|billing] [home|work|mobile] field", e.g. "shipping postal-code"; one field name, last`,
-          });
+          }));
         } else if (off) {
           // Password managers fill and make up passwords (WCAG 3.3.8).
           diagnostics.push({
@@ -403,13 +411,13 @@ export function compileHtml(
         const l = el.sourceCodeLocation?.attrs?.[paste.name];
         const written = l ? source.slice(l.startOffset, l.endOffset) : paste.value;
         if (/return\s+false|preventDefault|\.prevent\b/.test(written)) {
-          diagnostics.push({
+          diagnostics.push(soon({
             rule: "forms",
             severity: "error",
             ...where(at),
             message: `${describeField(el)} blocks pasting: people can't paste a password from their password manager, or a code they were sent`,
             suggestion: `no ${paste.name}`,
-          });
+          }));
         }
       }
       if (token) {
@@ -1083,12 +1091,16 @@ export function compileHtml(
         const decorative = hidden(el) || ["presentation", "none"].includes(attr(el, "role")?.value ?? "");
         const fail = (rule: Diagnostic["rule"], message: string, suggestion: string, severity: Diagnostic["severity"] = "error") =>
           diagnostics.push({ rule, severity, ...where(at), message, suggestion });
+        const failSoon = (rule: Diagnostic["rule"], message: string, suggestion: string) =>
+          diagnostics.push(soon({ rule, severity: "error", ...where(at), message, suggestion }));
 
         // A button in a link (or a link in a button): which one a click or
         // Enter means is up to the browser, and screen readers announce one.
         if (inside && interactive(el)) {
           const what = (e: Element) => (e.tagName === "a" ? "a link" : `a <${e.tagName}>`);
-          fail("keyboard", `${what(el)} inside ${what(inside)}: one control can't hold another`, `the ${el.tagName === "a" ? "link" : el.tagName} next to the ${inside.tagName === "a" ? "link" : inside.tagName}, not inside it`);
+          const d = { rule: "keyboard" as const, severity: "error" as const, ...where(at), message: `${what(el)} inside ${what(inside)}: one control can't hold another`, suggestion: `the ${el.tagName === "a" ? "link" : el.tagName} next to the ${inside.tagName === "a" ? "link" : inside.tagName}, not inside it` };
+          // Controls in a <summary> are new in 0.12.
+          diagnostics.push(inside.tagName === "summary" ? soon(d) : d);
         }
         // tabindex="1" and up jump the queue: the keyboard visits them first,
         // whatever their place on the page.
@@ -1125,7 +1137,7 @@ export function compileHtml(
         // still moves: without controls there's no way to pause it (2.2.2).
         if ((tag === "video" || tag === "audio") && attr(el, "autoplay") && !isCodeAttr(el, attr(el, "autoplay")!)) {
           if (!attr(el, "muted")) {
-            fail("media", `<${tag}> plays sound on its own: it talks over screen readers, and people can't find where to stop it`, tag === "video" ? `muted (and controls), or no autoplay` : `no autoplay, and controls`);
+            failSoon("media", `<${tag}> plays sound on its own: it talks over screen readers, and people can't find where to stop it`, tag === "video" ? `muted (and controls), or no autoplay` : `no autoplay, and controls`);
           } else if (tag === "video" && !attr(el, "controls")) {
             fail("media", "<video> plays on its own with no way to pause it: moving pictures distract, and some people can't read beside them", `controls, or a pause button of your own`, "warning");
           }
@@ -1260,8 +1272,9 @@ export function compileHtml(
       const el = node;
       const tag = el.tagName;
       const at = el.sourceCodeLocation?.startTag ?? el.sourceCodeLocation;
+      // All new in 0.12.
       const fail = (rule: Diagnostic["rule"], message: string, suggestion: string, severity: Diagnostic["severity"] = "error") =>
-        diagnostics.push({ rule, severity, ...where(at), message, suggestion });
+        diagnostics.push(soon({ rule, severity, ...where(at), message, suggestion }));
       const known = (name: string) => {
         const a = attr(el, name);
         return a && !isCodeAttr(el, a) ? a.value : undefined;
@@ -1375,7 +1388,7 @@ export function compileHtml(
           if (!isElement(k) || ["li", "script", "template"].includes(k.tagName) || opaque(k)) continue;
           const kr = attr(k, "role");
           if (kr && (kr.value === "listitem" || isCodeAttr(k, kr))) continue;
-          diagnostics.push({ rule: "lists", severity: "error", ...where(k.sourceCodeLocation?.startTag ?? k.sourceCodeLocation), message: `<${k.tagName}> directly in a <${tag}>: a screen reader counts only <li>s as items`, suggestion: `<li> around it` });
+          diagnostics.push(soon({ rule: "lists", severity: "error", ...where(k.sourceCodeLocation?.startTag ?? k.sourceCodeLocation), message: `<${k.tagName}> directly in a <${tag}>: a screen reader counts only <li>s as items`, suggestion: `<li> around it` }));
         }
       }
       if (tag === "li" && !roleAttr) {
@@ -1502,7 +1515,9 @@ export function compileHtml(
       diagnostics.push({ rule, severity, ...where(el.sourceCodeLocation!.startTag ?? el.sourceCodeLocation!), message, suggestion });
 
     if (!unknown(head) && !find(head, (e) => e.tagName === "title" && !!e.childNodes.some((t) => t.nodeName === "#text" && (t as DefaultTreeAdapterMap["textNode"]).value.trim())).length) {
-      page("names", html?.sourceCodeLocation ? html : head, "the page has no <title>: it's the first thing a screen reader says, and the name of the tab and the search result", `<title>What this page is · Site name</title> in <head>`, "error");
+      // New in 0.12.
+      const at = html?.sourceCodeLocation ? html : head;
+      diagnostics.push(soon({ rule: "names", severity: "error", ...where(at.sourceCodeLocation!.startTag ?? at.sourceCodeLocation!), message: "the page has no <title>: it's the first thing a screen reader says, and the name of the tab and the search result", suggestion: `<title>What this page is · Site name</title> in <head>` }));
     }
     if (!unknown(body)) {
       if (!find(body, (e) => e.tagName === "main" || attr(e, "role")?.value === "main").length) {
@@ -1658,7 +1673,29 @@ export function compileHtml(
   for (const e of edits.sort((a, b) => b.start - a.start)) {
     html = html.slice(0, e.start) + e.text + html.slice(e.end);
   }
-  return { html, diagnostics };
+  // Before 0.12, template code anywhere in a tag hid the element (and, from
+  // the name and heading checks, what's in it). Errors Kerf finds there now
+  // are new, so they're warnings until STRICT_FROM.
+  const wasHidden: Array<[number, number, boolean]> = [];
+  const findHidden = (n: Node) => {
+    if (isElement(n)) {
+      const loc = n.sourceCodeLocation;
+      const tag = loc?.startTag;
+      if (loc && tag && isCode(tag.startOffset, tag.endOffset) && !opaque(n)) {
+        wasHidden.push([tag.startOffset, tag.endOffset, false], [loc.startOffset, loc.endOffset, true]);
+      }
+    }
+    const kids = n.nodeName === "template" && "content" in n ? (n as DefaultTreeAdapterMap["template"]).content.childNodes : "childNodes" in n ? n.childNodes : [];
+    kids.forEach(findHidden);
+  };
+  if (masked.code.length) findHidden(root as Node);
+  const INSIDE: ReadonlySet<Diagnostic["rule"]> = new Set(["names", "media", "links", "keyboard", "headings", "tables", "dialogs", "lang", "zoom"]);
+  const out = (diagnostics as Array<Diagnostic & { offset?: number }>).map(({ offset, ...d }) => {
+    if (d.severity !== "error" || offset === undefined) return d;
+    const hit = wasHidden.some(([s, e, whole]) => offset >= s && offset < e && (INSIDE.has(d.rule) || (!whole && d.rule === "tap-target")));
+    return hit ? soon(d) : d;
+  });
+  return { html, diagnostics: out };
 }
 
 /**

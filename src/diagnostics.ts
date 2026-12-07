@@ -9,6 +9,16 @@ export interface Diagnostic {
   suggestion?: string;
   file?: string;
   line?: number;
+  /**
+   * A check new in this release reports a warning first: the version in
+   * which it becomes an error, so nobody's build fails the day they update.
+   */
+  becomesError?: string;
+}
+
+/** " (an error from 0.13)", for a warning that will become an error. */
+export function laterError(d: Diagnostic): string {
+  return d.becomesError && d.severity === "warning" ? ` (an error from ${d.becomesError})` : "";
 }
 
 function location(d: Diagnostic): string {
@@ -29,7 +39,7 @@ export function formatDiagnostics(diagnostics: Diagnostic[]): string {
       const mark = d.severity === "error" ? "✗" : "!";
       const loc = width ? location(d).padEnd(width) + "  " : "";
       const fix = d.suggestion ? ` → ${d.suggestion.startsWith("nearest") ? "" : "try "}${d.suggestion}` : "";
-      return `${mark} ${loc}${d.message}${fix}`;
+      return `${mark} ${loc}${d.message}${laterError(d)}${fix}`;
     })
     .join("\n");
 }

@@ -18,6 +18,12 @@ It checks the work as it goes. Off-scale values, WCAG contrast failures (against
 ✗ src/index.html:4  fg:text on bg:accent — contrast 2.2:1, needs 4.5:1 → try on-accent
 ```
 
+A check that's new in a release reports a warning first, saying when it becomes an error, so an update never fails a build that passed the day before:
+
+```
+! src/index.html:6  role="buton" isn't a role: the browser ignores it (an error from 0.13) → try role="button"
+```
+
 ## Start
 
 ```sh

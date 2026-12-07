@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { compile } from "../compiler/index.js";
 import { formatOfSource } from "../compiler/formats.js";
 import { buildSystem, type System } from "../compiler/system.js";
-import type { Diagnostic } from "../diagnostics.js";
+import { laterError, type Diagnostic } from "../diagnostics.js";
 import { CONFIG_FILES, ProjectError, display, loadConfig, projectPaths, runProject, type LoadedConfig } from "../node/project.js";
 import { locate, type Fix } from "./fixes.js";
 import { listen, writer, type Message } from "./rpc.js";
@@ -231,7 +231,7 @@ export class Server {
         severity: d.severity === "error" ? 1 : 2,
         source: "kerf",
         code: d.rule,
-        message: d.message + fix,
+        message: d.message + laterError(d) + fix,
         ...(at.fixes.length ? { data: { fixes: at.fixes } } : {}),
       });
       byUri.set(uri, list);

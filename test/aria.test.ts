@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { compile, type KerfConfig } from "../src/index.js";
 import { badAutocomplete, badLang } from "../src/compiler/aria.js";
+import { formatDiagnostics } from "../src/diagnostics.js";
 
 const config: KerfConfig = { brand: { hue: 250 } };
 const RULES = ["aria", "lists", "timing", "keyboard", "names", "forms", "lang", "landmarks"];
@@ -66,6 +67,34 @@ describe("ARIA, keyboard, lists and more: problems the browser hides", () => {
 
   test("Kerf's own tabs row keeps its aria-label", () => {
     expect(found(`<div s="tabs"><div aria-label="Plan"><button>A</button><button>B</button></div><section>a</section><section>b</section></div>`)).toEqual([]);
+  });
+});
+
+describe("new checks are warnings first", () => {
+  const all = (source: string, path = "page.html") => compile(config, [{ path, source }]).diagnostics;
+  test("0.12's new errors are warnings that say when they become errors", () => {
+    const ds = all(BAD).filter((d) => RULES.includes(d.rule));
+    expect(ds.filter((d) => d.severity === "error")).toEqual([]);
+    const typo = ds.find((d) => d.message.startsWith(`role="buton"`))!;
+    expect(typo).toMatchObject({ severity: "warning", becomesError: "0.13" });
+    // Checks that were warnings anyway stay plain warnings.
+    expect(ds.find((d) => d.message.includes("has a click handler"))!.becomesError).toBeUndefined();
+  });
+  test("the printed line says so", () => {
+    expect(formatDiagnostics(all(`<div role="buton">x</div>`).filter((d) => d.rule === "aria"))).toBe(
+      `! page.html:1  role="buton" isn't a role: the browser ignores it (an error from 0.13) → try role="button"`,
+    );
+  });
+  test("older checks that now reach template elements are warnings too; elsewhere they're still errors", () => {
+    const ds = all(`<img src="<?= $url ?>" alt="x">\n<img src="a.jpg" alt="y">`, "t.php").filter((d) => d.rule === "media");
+    expect(ds.map((d) => [d.line, d.severity, d.becomesError])).toEqual([
+      [1, "warning", "0.13"],
+      [2, "error", undefined],
+    ]);
+  });
+  test("a link in a button is still an error; a link in a summary is a warning for now", () => {
+    const ds = all(`<button><a href="/a">a</a></button>\n<details><summary><a href="/b">b</a></summary>x</details>`).filter((d) => d.rule === "keyboard");
+    expect(ds.map((d) => [d.line, d.severity])).toEqual([[1, "error"], [2, "warning"]]);
   });
 });
 
