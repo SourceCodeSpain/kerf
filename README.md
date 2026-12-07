@@ -1,6 +1,10 @@
 # Kerf
 
-A CSS framework that enforces your design system and accessibility when you build.
+[![npm](https://img.shields.io/npm/v/@kerfcss/kerf)](https://www.npmjs.com/package/@kerfcss/kerf) [![licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
+
+**A CSS framework that enforces your design system and accessibility when you build.** The build fails on off-scale values, low contrast and missing labels, tells you the fix, and ships only the CSS your pages use.
+
+[Website](https://kerfcss.dev) · [Try it in your browser](https://kerfcss.dev/play/) · [Docs](https://kerfcss.dev/docs/) · [Every check](https://kerfcss.dev/docs/checks/) · [Coming from Tailwind](https://kerfcss.dev/docs/tailwind/)
 
 You describe the system once: a brand hue, a spacing scale, a type scale, colour roles and a few components. In markup you write `s="…"` with words from it; Kerf rewrites that to classes and writes a stylesheet with exactly what your pages use.
 
@@ -11,12 +15,22 @@ You describe the system once: a brand hue, a spacing scale, a type scale, colour
 </main>
 ```
 
-It checks the work as it goes. Off-scale values, WCAG contrast failures (against the background each element actually sits on, in light and dark mode), buttons and other interactive components below the tap-target size, form fields without labels, images without alt or without width and height, links in a sentence without an underline, links and buttons with no name, pages without `lang` or `<title>`, video or audio that plays sound on its own, a `for` or `aria-labelledby` pointing at an id that isn't there, duplicate ids, blocked zoom, `tabindex` above 0, a control inside another, an `<iframe>` without a title, misspelled roles and `aria-*` attributes, links and buttons inside `aria-hidden`, `role="button"` the keyboard can't reach, an `aria-label` that leaves out the words on screen, blocked paste, invalid `autocomplete` and `lang` values, broken lists, `<meta http-equiv="refresh">` timers and `outline: none` with no focus ring in its place are build errors (skipped heading levels, empty headings, `<div>`s with a click handler, radio buttons without a `<fieldset>`, alt text that's a file name or starts "image of", `aria-label` on a plain `<div>` or `<span>`, two unnamed `<nav>`s, personal fields without `autocomplete`, vague link text like "Read more", videos without captions, pages without `<main>` or `<h1>`, sticky headers that could cover the focused element, small links packed too close to tap and tables without header cells are warnings), with the file, the line and a fix:
+It checks the work as it goes, with the file, the line and a fix:
 
 ```
 ✗ src/index.html:2  pad 13 — not in space scale → nearest: 12 or 16
 ✗ src/index.html:4  fg:text on bg:accent — contrast 2.2:1, needs 4.5:1 → try on-accent
 ```
+
+- **Your scale:** spacing, type and colours that aren't in your system.
+- **Contrast:** WCAG contrast against the background each element actually sits on, in light and dark mode.
+- **Tap targets:** buttons and other controls below 44px.
+- **Names and labels:** form fields without labels, images without alt, links and buttons with no name, `<iframe>`s without a title.
+- **ARIA and the keyboard:** misspelled roles and `aria-*` attributes, controls inside `aria-hidden`, `role="button"` the keyboard can't reach, `tabindex` above 0, `outline: none` with no focus ring.
+- **The page:** missing `lang` or `<title>`, blocked zoom, duplicate ids, sound that plays on its own, `<meta http-equiv="refresh">` timers.
+- **Warnings** for skipped heading levels, vague link text, videos without captions, small links packed too close together, and more.
+
+[The full list is on the website.](https://kerfcss.dev/docs/checks/) It works with plain HTML, PHP, WordPress, Vite, Next.js, Astro, Vue, React and Svelte, and in VS Code and JetBrains IDEs as you type.
 
 A check that's new in a release reports a warning first, saying when it becomes an error, so an update never fails a build that passed the day before:
 
