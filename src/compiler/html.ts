@@ -230,7 +230,9 @@ export function compileHtml(
         const words = `${attr(tabs, "s")?.value ?? ""} ${attr(tabs, "class")?.value ?? ""}`;
         return first === list && /(^|\s)(k-)?tabs(\s|$)/.test(words);
       })();
-      if (isButton && !interactive && !inTabList && !opaque(node)) {
+      // A class filled in by code may be the one that makes it a component.
+      const codeClass = node.attrs.some((a) => ["class", "classname", ":class", "v-bind:class"].includes(a.name) && isCodeAttr(node, a));
+      if (isButton && !interactive && !inTabList && !codeClass && !opaque(node)) {
         diagnostics.push({
           rule: "tap-target",
           severity: "error",
@@ -310,7 +312,9 @@ export function compileHtml(
       }
       if (!component && isField(node)) {
         usage.fields = true;
-        fields.push({ el: node, at: tag, inLabel, unknown: spread });
+        // type="<?= $type ?>" may be hidden or submit: not a field to label.
+        const typeAttr = attr(node, "type");
+        fields.push({ el: node, at: tag, inLabel, unknown: spread || (!!typeAttr && isCodeAttr(node, typeAttr)) });
       }
     }
     const children =
@@ -885,12 +889,40 @@ export function compileHtml(
     return next;
   };
 
-  /** Is this element something Kerf can't see inside: a component, a custom element, a slot, or a tag with code in it? */
+  /**
+   * Is this element something Kerf can't see inside: a component, a custom
+   * element, a slot, or a tag whose code could change what it is? Code inside
+   * an ordinary attribute's value (src="<?= $url ?>") only fills in that value,
+   * so the element is still checked; code where an attribute name goes, or in
+   * a value that decides what the element is (type, role, hidden), is not.
+   */
   const opaque = (el: Element) => {
     const tag = el.sourceCodeLocation?.startTag;
     if (tag && /^<[A-Z]/.test(source.slice(tag.startOffset, tag.endOffset))) return true;
     if (el.tagName === "slot" || el.tagName.includes("-")) return true;
-    return el.attrs.some((a) => a.name.startsWith("_")) || (!!tag && isCode(tag.startOffset, tag.endOffset));
+    if (el.attrs.some((a) => a.name.startsWith("_"))) return true;
+    return !!tag && codeChangesTag(el, tag);
+  };
+  /** An href as the source has it: with its template code, not the parser's filler. */
+  const hrefAsWritten = (el: Element): string => {
+    const l = el.sourceCodeLocation?.attrs?.href;
+    const value = attr(el, "href")?.value ?? "";
+    if (!l || !isCode(l.startOffset, l.endOffset)) return value;
+    return source.slice(l.startOffset, l.endOffset).replace(/^[^=]*=\s*/, "").replace(/^(["'])([\s\S]*)\1$/, "$2");
+  };
+  const DEFINING = new Set(["type", "role", "aria-hidden", "hidden", "inert", "v-bind"]);
+  const codeChangesTag = (el: Element, tag: { startOffset: number; endOffset: number }): boolean => {
+    const codes = masked.code.filter(([s, e]) => s < tag.endOffset && e > tag.startOffset);
+    if (!codes.length) return false;
+    const attrs = Object.entries(el.sourceCodeLocation?.attrs ?? {});
+    return codes.some(([s, e]) => {
+      const inValue = attrs.find(([, l]) => {
+        // The masked text has no code in it, so its first = ends the name.
+        const eq = text.indexOf("=", l.startOffset);
+        return eq >= 0 && eq < l.endOffset && s > eq && e <= l.endOffset;
+      });
+      return !inValue || DEFINING.has(inValue[0]);
+    });
   };
   const hasValue = (el: Element, name: string) => {
     const a = attr(el, name);
@@ -1053,7 +1085,7 @@ export function compileHtml(
         if ((tag === "img" || (tag === "input" && type === "image")) && !decorative && !attr(el, "alt") && !named(el)) {
           fail("names", `<${tag === "img" ? "img" : 'input type="image"'}> has no alt`, `alt="what it shows", or alt="" if it's decoration`);
         } else if (tag === "a" && attr(el, "href") && !hidden(el) && !named(el)) {
-          fail("names", `link to ${attr(el, "href")!.value || "#"} has no name (a screen reader would read out the address)`, `text in it (visually-hidden if it shows only an icon), alt on its image, or aria-label`);
+          fail("names", `link to ${hrefAsWritten(el) || "#"} has no name (a screen reader would read out the address)`, `text in it (visually-hidden if it shows only an icon), alt on its image, or aria-label`);
         } else if ((tag === "button" || (tag === "input" && type === "button")) && !hidden(el) && !named(el)) {
           fail("names", `<${tag === "button" ? "button" : 'input type="button"'}> has no name`, tag === "button" ? `text in it (visually-hidden if it shows only an icon), or aria-label` : `value="…"`);
         } else if (tag === "html" && el.sourceCodeLocation && !hasValue(el, "lang")) {

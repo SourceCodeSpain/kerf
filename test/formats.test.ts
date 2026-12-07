@@ -160,3 +160,32 @@ export function List({ items, open }: Props) {
     expect(r.messages).toEqual([]);
   });
 });
+
+describe("template code in an attribute's value", () => {
+  test("only fills in the value: the element is still checked", () => {
+    const r = one("a.php", `<img src="<?= $u ?>" alt="">\n<a href="<?= esc_url($u) ?>" s="button"></a>`);
+    expect(r.messages).toEqual([
+      "1: <img> has no width or height: the page jumps when it loads",
+      "2: link to <?= esc_url($u) ?> has no name (a screen reader would read out the address)",
+    ]);
+    expect(one("a.blade.php", `<img src="{{ $u }}" alt="">`).messages).toEqual(["1: <img> has no width or height: the page jumps when it loads"]);
+  });
+
+  test("and fills in what it's given: alt, size, a name, a label's for", () => {
+    const src = [
+      `<img src="<?= $u ?>" alt="<?= $a ?>" width="<?= $w ?>" height="<?= $h ?>">`,
+      `<a href="<?= $u ?>"><?= $title ?></a>`,
+      `<a href="<?= $u ?>" aria-label="<?= $l ?>"></a>`,
+      `<label for="f<?= $i ?>">Name</label><input id="f<?= $i ?>" autocomplete="name">`,
+    ].join("\n");
+    expect(one("a.php", src).messages).toEqual([]);
+  });
+
+  test("code that may change what the element is still means Kerf can't tell", () => {
+    expect(one("a.php", `<img src="a.png" <?= $size ?> alt="">`).messages).toEqual([]);
+    expect(one("a.php", `<input type="<?= $type ?>" name="x">`).messages).toEqual([]);
+    expect(one("a.php", `<button class="<?= $c ?>">Save</button>`).messages).toEqual([]);
+    expect(one("A.vue", `<template><img src="a.png" v-bind="size" alt=""></template>`).messages).toEqual([]);
+    expect(one("A.vue", `<template><img :src="u" :width="w" :height="h" alt=""></template>`).messages).toEqual([]);
+  });
+});
