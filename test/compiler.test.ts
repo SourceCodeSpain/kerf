@@ -683,6 +683,22 @@ describe("lists with a layout", () => {
   test("no rule when no layout is used", () => {
     expect(one(`<ul s="pad 16"><li>a</li></ul>`).css).not.toContain(":where(ul, ol):where(");
   });
+
+  test("only for layouts on a list: a stacked form has no list rule", () => {
+    const form = `<main s="pad 24 stack 16">\n<form s="stack 12"><label>Email <input type="email" autocomplete="email"></label></form>\n</main>`;
+    expect(one(form).css).not.toContain(":where(ul, ol):where(");
+    const r = one(`<main s="stack 16"><ul s="stack 8"><li>a</li></ul></main>`);
+    expect(r.css).toContain(":where(ul, ol):where(.k-stack-8) {");
+    expect(r.css).toContain(".k-stack-16 {");
+  });
+
+  test("kept where the element can't be seen: components, custom elements, classes in template code", () => {
+    const components = compile(config, [{ path: "List.tsx", source: `export const L = () => <Items s="row 8" />;` }]);
+    expect(components.css).toContain(":where(ul, ol):where(.k-row-8) {");
+    expect(one(`<my-list s="stack 8"></my-list>`).css).toContain(":where(ul, ol):where(.k-stack-8) {");
+    const php = compile(config, [{ path: "list.php", source: `<?php $c = "k-stack-12"; ?><ul class="<?= $c ?>"><li>a</li></ul>` }]);
+    expect(php.css).toContain(":where(ul, ol):where(.k-stack-12) {");
+  });
 });
 
 describe("visually-hidden", () => {

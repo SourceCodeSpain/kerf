@@ -18,6 +18,8 @@ import {
 } from "./system.js";
 
 /** Everything markup asked for: the CSS covers exactly this. */
+const LAYOUTS = new Set(["stack", "row", "grid"]);
+
 export interface Usage {
   /** Component name -> variants used. */
   components: Map<string, Set<string>>;
@@ -40,12 +42,14 @@ export interface Usage {
   /** Markup has <summary> (in <details>). */
   disclosures: boolean;
   dialogs: boolean;
+  /** Layout classes (stack, row, grid) that are, or may be, on a <ul> or <ol>. */
+  listLayouts: Set<string>;
   /** Custom properties your own stylesheets use (`var(--k-surface-info)`: "surface-info"). */
   vars: Set<string>;
 }
 
 export function emptyUsage(): Usage {
-  return { components: new Map(), atoms: new Map(), responsive: new Map(), hover: new Map(), current: new Map(), menuInline: new Map(), fields: false, code: false, tables: false, disclosures: false, dialogs: false, vars: new Set() };
+  return { components: new Map(), atoms: new Map(), responsive: new Map(), hover: new Map(), current: new Map(), menuInline: new Map(), fields: false, code: false, tables: false, disclosures: false, dialogs: false, listLayouts: new Set(), vars: new Set() };
 }
 
 /** Record a utility: at a breakpoint, on hover or the current item, or everywhere. */
@@ -61,6 +65,15 @@ export function useAtom(usage: Usage, atom: Atom, bp?: string, state?: "hover" |
   const map = usage.responsive.get(bp) ?? new Map<string, Atom>();
   map.set(atomClass(atom, bp), atom);
   usage.responsive.set(bp, map);
+}
+
+/**
+ * Note a stack, row or grid that may lay out a list, so the list loses its
+ * bullets: on a <ul> or <ol>, or where Kerf can't see the element (a
+ * component, a custom element, a class in template code).
+ */
+export function useListLayout(usage: Usage, atom: Atom, bp?: string, state?: "hover" | "current"): void {
+  if (!state && LAYOUTS.has(atom.prop)) usage.listLayouts.add(atomClass(atom, bp));
 }
 
 /** Union of several files' usage (the dev server keeps one per page). */
@@ -81,6 +94,7 @@ export function mergeUsage(usages: Iterable<Usage>): Usage {
     out.disclosures ||= u.disclosures;
     out.dialogs ||= u.dialogs;
     u.vars.forEach((v) => out.vars.add(v));
+    u.listLayouts.forEach((c) => out.listLayouts.add(c));
     for (const [bp, atoms] of u.responsive) {
       const map = out.responsive.get(bp) ?? new Map<string, Atom>();
       for (const [k, a] of atoms) map.set(k, a);
@@ -640,14 +654,12 @@ function tableRules(): string[] {
   ];
 }
 
-/** The stylesheet for exactly what `usage` contains. */
-const LAYOUTS = new Set(["stack", "row", "grid"]);
-
 /** No bullets or indent on a list with a layout. Zero specificity, so pad still applies. */
 function listLayoutRule(usage: Usage): string {
-  const classes = [...usage.atoms, ...[...usage.responsive.values()].flatMap((m) => [...m])]
-    .filter(([, a]) => LAYOUTS.has(a.prop))
-    .map(([name]) => `.${name}`);
+  // In the order the stylesheet has them: plain, then by breakpoint.
+  const classes = [...usage.atoms.keys(), ...[...usage.responsive.values()].flatMap((m) => [...m.keys()])]
+    .filter((name) => usage.listLayouts.has(name))
+    .map((name) => `.${name}`);
   if (!classes.length) return "";
   return rule(`:where(ul, ol):where(${classes.join(", ")})`, ["list-style: none", "padding-inline-start: 0"]);
 }

@@ -2,7 +2,7 @@ import { parse, parseFragment, type DefaultTreeAdapterMap } from "parse5";
 import { checkPair, checkTapTarget } from "../check/index.js";
 import { closest, has } from "../util.js";
 import type { Diagnostic } from "../diagnostics.js";
-import { useAtom, type Usage } from "./css.js";
+import { useAtom, useListLayout, type Usage } from "./css.js";
 import { BRACE_ATTRS, maskTemplate, type Format } from "./formats.js";
 import { atomClass, itemClasses, parseClasses, parseS, type Item } from "./items.js";
 import { DISPLAY_PROPS, WEIGHTS, componentProps, isFlag, isLargeText, lineHeightFor, type Atom, type Problem, type System } from "./system.js";
@@ -694,9 +694,16 @@ export function compileHtml(
     const names = [...new Set(components.map((c) => c.name))];
     if (names.length > 1) report([{ message: `one component per element, found ${names.join(" and ")}` }], line);
 
-    // Record usage for the stylesheet.
+    // Record usage for the stylesheet. A layout on a list, or on an element
+    // that may turn out to be one, takes the list's bullets away.
+    const startTag = el.sourceCodeLocation?.startTag;
+    const mayBeList =
+      el.tagName === "ul" || el.tagName === "ol" || el.tagName.includes("-") || (!!startTag && /^<[A-Z]/.test(source.slice(startTag.startOffset, startTag.endOffset)));
     for (const item of items) {
-      if (item.kind === "atom") useAtom(usage, item.atom, item.bp, item.state);
+      if (item.kind === "atom") {
+        useAtom(usage, item.atom, item.bp, item.state);
+        if (mayBeList) useListLayout(usage, item.atom, item.bp, item.state);
+      }
       else {
         const set = usage.components.get(item.name) ?? new Set();
         item.variants.forEach((v) => set.add(v));
@@ -1333,8 +1340,10 @@ export function compileHtml(
       const r = parseClasses(m[0], sys, { partial: true });
       report(r.problems, s + m.index!);
       for (const item of r.items) {
-        if (item.kind === "atom") useAtom(usage, item.atom, item.bp, item.state);
-        else {
+        if (item.kind === "atom") {
+          useAtom(usage, item.atom, item.bp, item.state);
+          useListLayout(usage, item.atom, item.bp, item.state);
+        } else {
           const set = usage.components.get(item.name) ?? new Set();
           item.variants.forEach((v) => set.add(v));
           usage.components.set(item.name, set);
