@@ -32,7 +32,7 @@ It checks the work as it goes, with the file, the line and a fix:
 
 [The full list is on the website.](https://kerfcss.dev/docs/checks/) It works with plain HTML, PHP, WordPress, Vite, Next.js, Astro, Vue, React and Svelte, and in VS Code and JetBrains IDEs as you type.
 
-A check that's new in a release reports a warning first, saying when it becomes an error, so an update never fails a build that passed the day before:
+A check that's new in a release reports a warning first, saying when it becomes an error, so an update never fails a build that passed the day before. When 0.12 added its ARIA checks, a misspelt role printed:
 
 ```
 ! src/index.html:6  role="buton" isn't a role: the browser ignores it (an error from 0.13) → try role="button"

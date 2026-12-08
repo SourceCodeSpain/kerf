@@ -70,31 +70,31 @@ describe("ARIA, keyboard, lists and more: problems the browser hides", () => {
   });
 });
 
-describe("new checks are warnings first", () => {
+describe("0.12's checks are errors from 0.13", () => {
   const all = (source: string, path = "page.html") => compile(config, [{ path, source }]).diagnostics;
-  test("0.12's new errors are warnings that say when they become errors", () => {
+  test("0.12's new errors are errors now, with nothing waiting", () => {
     const ds = all(BAD).filter((d) => RULES.includes(d.rule));
-    expect(ds.filter((d) => d.severity === "error")).toEqual([]);
     const typo = ds.find((d) => d.message.startsWith(`role="buton"`))!;
-    expect(typo).toMatchObject({ severity: "warning", becomesError: "0.13" });
-    // Checks that were warnings anyway stay plain warnings.
-    expect(ds.find((d) => d.message.includes("has a click handler"))!.becomesError).toBeUndefined();
+    expect(typo.severity).toBe("error");
+    expect(ds.every((d) => d.becomesError === undefined)).toBe(true);
+    // Checks that were warnings anyway stay warnings.
+    expect(ds.find((d) => d.message.includes("has a click handler"))!.severity).toBe("warning");
   });
-  test("the printed line says so", () => {
+  test("the printed line no longer says when", () => {
     expect(formatDiagnostics(all(`<div role="buton">x</div>`).filter((d) => d.rule === "aria"))).toBe(
-      `! page.html:1  role="buton" isn't a role: the browser ignores it (an error from 0.13) → try role="button"`,
+      `✗ page.html:1  role="buton" isn't a role: the browser ignores it → try role="button"`,
     );
   });
-  test("older checks that now reach template elements are warnings too; elsewhere they're still errors", () => {
+  test("checks that reach template elements are errors there too", () => {
     const ds = all(`<img src="<?= $url ?>" alt="x">\n<img src="a.jpg" alt="y">`, "t.php").filter((d) => d.rule === "media");
-    expect(ds.map((d) => [d.line, d.severity, d.becomesError])).toEqual([
-      [1, "warning", "0.13"],
-      [2, "error", undefined],
+    expect(ds.map((d) => [d.line, d.severity])).toEqual([
+      [1, "error"],
+      [2, "error"],
     ]);
   });
-  test("a link in a button is still an error; a link in a summary is a warning for now", () => {
+  test("a link in a button or a summary is an error", () => {
     const ds = all(`<button><a href="/a">a</a></button>\n<details><summary><a href="/b">b</a></summary>x</details>`).filter((d) => d.rule === "keyboard");
-    expect(ds.map((d) => [d.line, d.severity])).toEqual([[1, "error"], [2, "warning"]]);
+    expect(ds.map((d) => [d.line, d.severity])).toEqual([[1, "error"], [2, "error"]]);
   });
 });
 

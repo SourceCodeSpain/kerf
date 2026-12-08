@@ -8,9 +8,11 @@ import type { Diagnostic } from "../diagnostics.js";
  * Checks new in this release report warnings, which become errors in the
  * next: an update never fails a build that passed the day before.
  */
-const STRICT_FROM = "0.13";
+// 0.13: the checks new in 0.12 are errors now, and none is waiting. A check
+// added later goes through soon() again, with STRICT_FROM the release after.
+const STRICT_FROM: string | null = null;
 /** A new check's error, as a warning until STRICT_FROM. */
-const soon = (d: Diagnostic): Diagnostic => (d.severity === "error" ? { ...d, severity: "warning", becomesError: STRICT_FROM } : d);
+const soon = (d: Diagnostic): Diagnostic => (STRICT_FROM && d.severity === "error" ? { ...d, severity: "warning", becomesError: STRICT_FROM } : d);
 import { useAtom, useListLayout, type Usage } from "./css.js";
 import { BRACE_ATTRS, maskTemplate, type Format } from "./formats.js";
 import { atomClass, itemClasses, parseClasses, parseS, type Item } from "./items.js";

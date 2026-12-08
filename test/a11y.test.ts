@@ -127,7 +127,7 @@ describe("media: captions", () => {
 });
 
 describe("media: autoplay", () => {
-  test("sound that starts on its own is a warning until 0.13; muted without controls a warning", () => {
+  test("sound that starts on its own is an error; muted without controls a warning", () => {
     expect(
       found(
         [
@@ -140,8 +140,8 @@ describe("media: autoplay", () => {
         ["media"],
       ),
     ).toEqual([
-      [1, "media", "warning", "<video> plays sound on its own: it talks over screen readers, and people can't find where to stop it", "muted (and controls), or no autoplay"],
-      [2, "media", "warning", "<audio> plays sound on its own: it talks over screen readers, and people can't find where to stop it", "no autoplay, and controls"],
+      [1, "media", "error", "<video> plays sound on its own: it talks over screen readers, and people can't find where to stop it", "muted (and controls), or no autoplay"],
+      [2, "media", "error", "<audio> plays sound on its own: it talks over screen readers, and people can't find where to stop it", "no autoplay, and controls"],
       [3, "media", "warning", "<video> has no captions: people who can't hear it miss what's said", `<track kind="captions" src="….vtt" srclang="en">, or ignore this if nobody speaks in it`],
     ]);
   });
@@ -149,9 +149,9 @@ describe("media: autoplay", () => {
 
 describe("whole pages: title, main, h1", () => {
   const doc = (head: string, body: string) => `<!doctype html>\n<html lang="en">\n<head><meta charset="utf-8">${head}</head>\n<body>${body}</body>\n</html>`;
-  test("a page with no <title> is a warning until 0.13, no <main> or <h1> a warning", () => {
+  test("a page with no <title> is an error, no <main> or <h1> a warning", () => {
     expect(found(doc("", "<p>Hi</p>"), undefined, ["names", "landmarks", "headings"])).toEqual([
-      [2, "names", "warning", "the page has no <title>: it's the first thing a screen reader says, and the name of the tab and the search result", "<title>What this page is · Site name</title> in <head>"],
+      [2, "names", "error", "the page has no <title>: it's the first thing a screen reader says, and the name of the tab and the search result", "<title>What this page is · Site name</title> in <head>"],
       [4, "landmarks", "warning", "the page has no <main>: screen reader users can't jump past the header to the content", "<main> around the page's own content, not its header and footer"],
       [4, "headings", "warning", "the page has no <h1>: screen reader users often jump to it first, to hear what the page is", `<h1> with the page's title, and s="…" for its size`],
     ]);
