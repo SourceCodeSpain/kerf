@@ -28,3 +28,57 @@ describe("line height", async () => {
     expect([16, 20, 21, 24, 26, 32, 40, 60].map(lineHeightFor)).toEqual([1.5, 1.5, 1.4, 1.4, 1.25, 1.25, 1.1, 1]);
   });
 });
+
+describe("exact colours and your own palettes", () => {
+  test("a role can be an exact colour, written into the CSS as given", async () => {
+    const { compile } = await import("../src/index.js");
+    const { css, diagnostics } = compile(
+      { brand: { hue: 250 }, color: { accent: { light: "#1663B0", dark: "#52b8ff" }, "on-accent": { light: "white", dark: "#07202d" } } },
+      [{ path: "a.html", source: `<html lang="en"><title>t</title><main><h1>x</h1><a href="/" s="button primary">Go</a></main></html>` }],
+    );
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    expect(css).toContain("--k-accent: #1663b0");
+    expect(css).toContain("--k-accent: #52b8ff");
+    // Hover and active shades are derived from the exact colour too.
+    expect(css).toMatch(/\.k-button--primary:hover/);
+    expect(css).toMatch(/--k-accent-shade-1: #[0-9a-f]{6}/);
+  });
+
+  test("an exact colour that fails contrast is an error, and the fix is a nearby exact colour", async () => {
+    const { checkConfig } = await import("../src/check/index.js");
+    const { diagnostics } = checkConfig({ brand: { hue: 250 }, color: { "text-muted": { light: "#b0b0b0", dark: "#555555" } } });
+    const fail = diagnostics.find((d) => d.severity === "error" && d.message.includes("text-muted"));
+    expect(fail).toBeDefined();
+    expect(fail!.suggestion).toMatch(/"text-muted": \{ light: "#[0-9a-f]{6}", dark: "#[0-9a-f]{6}" \}/);
+  });
+
+  test("palettes adds palettes for roles to use", async () => {
+    const { compile } = await import("../src/index.js");
+    const { css, diagnostics } = compile(
+      { brand: { hue: 250 }, palettes: { green: { hue: 155, chroma: 0.12 } }, color: { whatsapp: { light: "green.700", dark: "green.300" } } },
+      [{ path: "a.html", source: `<p s="whatsapp">x</p>` }],
+    );
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    expect(css).toMatch(/--k-whatsapp: oklch\(/);
+  });
+
+  test("a bad palette is an error", () => {
+    const { diagnostics } = buildSystem({ brand: { hue: 250 }, palettes: { Green: { hue: 500, chroma: 2 } } });
+    expect(diagnostics.filter((d) => d.severity === "error").map((d) => d.message.split(" — ")[0])).toEqual(["palettes.Green", "palettes.Green.hue", "palettes.Green.chroma"]);
+  });
+
+  test("a raw colour in your CSS that is exactly a role suggests that role", async () => {
+    const { compile } = await import("../src/index.js");
+    const r = compile({ brand: { hue: 250 }, color: { "text-link": { light: "#1663b0", dark: "#52b8ff" } } }, [], "kerf.config.js", [
+      { path: "src/site.css", source: "a { color: #1663b0; }" },
+    ]);
+    expect(r.diagnostics.find((d) => d.rule === "css")?.suggestion).toBe("var(--k-text-link)");
+  });
+});
+
+test("on-X-name is checked against X when there's no X-name role", async () => {
+  const { checkConfig } = await import("../src/check/index.js");
+  const { diagnostics } = checkConfig({ brand: { hue: 250 }, color: { deep: "#0b1a32", "on-deep": "#ffffff", "on-deep-muted": "#2b3b42" } });
+  expect(diagnostics.some((d) => d.severity === "error" && d.message.startsWith("on-deep-muted on deep"))).toBe(true);
+  expect(diagnostics.some((d) => d.message.startsWith("on-deep on"))).toBe(false);
+});

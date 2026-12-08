@@ -552,6 +552,17 @@ export function buildSystem(
   if (!(Number.isFinite(hue) && hue >= 0 && hue <= 360)) {
     diagnostics.push(err(`brand.hue — must be a number from 0 to 360, got ${json(hue)}`));
   }
+  for (const [name, p] of Object.entries(config.palettes ?? {})) {
+    if (!/^[a-z][a-z0-9-]*$/.test(name)) {
+      diagnostics.push(err(`palettes.${name} — a palette name is lowercase letters, digits and hyphens, starting with a letter`));
+    }
+    if (!(Number.isFinite(p?.hue) && p.hue >= 0 && p.hue <= 360)) {
+      diagnostics.push(err(`palettes.${name}.hue — must be a number from 0 to 360, got ${json(p?.hue)}`));
+    }
+    if (p?.chroma !== undefined && !(Number.isFinite(p.chroma) && p.chroma >= 0 && p.chroma <= 0.4)) {
+      diagnostics.push(err(`palettes.${name}.chroma — must be a number from 0 to 0.4, got ${json(p.chroma)}`));
+    }
+  }
   for (const v of space) {
     if (!(Number.isFinite(v) && v >= 0)) {
       diagnostics.push(err(`space — every value must be a number of px, 0 or more, got ${json(v)}`));
@@ -694,7 +705,7 @@ function checkComponent(name: string, def: ComponentDef, sys: System, file: stri
             severity: "warning",
             file,
             message: `${label}: bg ${bg} is ${sys.theme.roles[bg]![mode].ref} in ${mode}, so no ${state} shade can be derived`,
-            suggestion: "a palette colour for bg, such as brand.600",
+            suggestion: "a palette colour for bg, such as brand.600, or an exact colour, such as #1663b0",
           });
           break;
         }

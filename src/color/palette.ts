@@ -115,13 +115,19 @@ export const STATUSES = Object.keys(STATUS_HUES) as Status[];
  * The palettes a config's brand generates: `brand`, a brand-tinted
  * `neutral`, and the status palettes `danger` (red), `success` (green),
  * `warning` (amber) and `info` (blue). Roles reference them as
- * "brand.600", "neutral.900" or "danger.700".
+ * "brand.600", "neutral.900" or "danger.700". `extra` adds the config's
+ * own palettes (`palettes: { green: { hue: 150 } }`).
  */
-export function generatePalettes(brand: { hue: number; chroma?: number }): Palettes {
+export function generatePalettes(
+  brand: { hue: number; chroma?: number },
+  extra: Record<string, PaletteOptions> = {},
+): Palettes {
   return {
     brand: generatePalette(brand),
     neutral: generatePalette({ hue: brand.hue, chroma: NEUTRAL_CHROMA }),
     ...Object.fromEntries(STATUSES.map((s) => [s, generatePalette({ hue: STATUS_HUES[s], chroma: DEFAULT_CHROMA })])),
+    // Your own palettes, from the config's `palettes`; a name of Kerf's own replaces it.
+    ...Object.fromEntries(Object.entries(extra).map(([name, o]) => [name, generatePalette(o)])),
   };
 }
 
@@ -157,7 +163,7 @@ export function resolveColorRef(ref: string, palettes: Palettes): Swatch {
   const match = /^([a-z][\w-]*)\.(\d+)$/i.exec(ref.trim());
   const names = Object.keys(palettes);
   if (!match) {
-    throw new ColorRefError(`"${ref}" is not a colour reference (expected <palette>.<step>, e.g. brand.600)`);
+    throw new ColorRefError(`"${ref}" is not a colour reference (expected <palette>.<step>, e.g. brand.600, or an exact colour, e.g. #1663b0)`);
   }
   const [, name, stepText] = match as unknown as [string, string, string];
   const step = Number(stepText);

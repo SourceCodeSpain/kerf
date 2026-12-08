@@ -2,8 +2,10 @@ import { STEPS, contrastRatio } from "../color/index.js";
 import { formatRatio, type Diagnostic } from "../diagnostics.js";
 import {
   MODES,
+  isHex,
   mirrorRef,
   resolveColor,
+  shiftRef,
   type Mode,
   type ResolvedColor,
   type Theme,
@@ -73,6 +75,16 @@ export function suggestFgRole(
  * holds. Undefined for keywords or when no step passes.
  */
 function nearestStep(ref: string, palettes: Theme["palettes"], passes: (ref: string) => boolean) {
+  if (isHex(ref)) {
+    // An exact colour: the nearest darker or lighter version that passes.
+    for (let d = 1; d <= 12; d++) {
+      for (const delta of [d, -d]) {
+        const c = shiftRef(ref, delta * 0.5);
+        if (c && passes(c)) return c;
+      }
+    }
+    return undefined;
+  }
   const m = /^(.+)\.(\d+)$/.exec(ref);
   if (!m) return undefined;
   const [, name, stepText] = m as unknown as [string, string, string];
@@ -120,14 +132,18 @@ export function suggestRoleValue(
 
 /**
  * The pairs a theme implies on its own, checked by `kerf check` before any
- * markup exists: `on-X` on `X`, and every `text*` role on every `surface*` role.
+ * markup exists: `on-X` on `X` (and `on-X-muted` on `X` when there's no
+ * `X-muted`), and every `text*` role on every `surface*` role.
  */
 export function impliedPairs(theme: Theme): Array<[fg: string, bg: string]> {
   const names = Object.keys(theme.roles);
   const pairs: Array<[string, string]> = [];
   for (const n of names) {
-    const base = n.startsWith("on-") ? n.slice(3) : undefined;
-    if (base && names.includes(base)) pairs.push([n, base]);
+    if (!n.startsWith("on-")) continue;
+    // on-deep pairs with deep; on-deep-muted too, when there's no deep-muted.
+    let base = n.slice(3);
+    while (!names.includes(base) && base.includes("-")) base = base.slice(0, base.lastIndexOf("-"));
+    if (names.includes(base)) pairs.push([n, base]);
   }
   const surfaces = names.filter((n) => n.startsWith("surface"));
   for (const t of names.filter((n) => n.startsWith("text"))) {

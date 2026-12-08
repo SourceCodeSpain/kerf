@@ -1,8 +1,11 @@
 import {
   STEPS,
+  clampToSrgb,
   generatePalettes,
   resolveColorRef,
+  rgbToOklch,
   toCss,
+  toHex,
   type Oklch,
   type Palettes,
 } from "../color/index.js";
@@ -81,6 +84,9 @@ export interface Theme {
  */
 export function mirrorRef(ref: string): string {
   const r = ref.trim();
+  // An exact colour has no mirror: it's the same in dark mode unless the
+  // config gives { light, dark }, and the contrast checks say if that fails.
+  if (isHex(r)) return r;
   if (r === "white") return "black";
   if (r === "black") return "white";
   const m = /^(.+)\.(\d+)$/.exec(r);
@@ -95,6 +101,12 @@ export function mirrorRef(ref: string): string {
  * (negative), stopping at 50 and 950. Keywords can't move: undefined.
  */
 export function shiftRef(ref: string, delta: number): string | undefined {
+  const hex = hexToOklch(ref.trim());
+  if (hex) {
+    // An exact colour moves by about one palette step's lightness per shade.
+    const l = Math.min(0.985, Math.max(0.12, hex.l - delta * SHADE_LIGHTNESS));
+    return toHex(clampToSrgb({ ...hex, l }));
+  }
   const m = /^(.+)\.(\d+)$/.exec(ref.trim());
   if (!m) return undefined;
   const i = (STEPS as readonly number[]).indexOf(Number(m[2]));
@@ -111,8 +123,32 @@ export function stateRef(ref: string, mode: Mode, shades: number): string | unde
   return shiftRef(ref, mode === "light" ? shades : -shades);
 }
 
+/** "#1663b0" or "#16b": an exact colour in a role, rather than a palette step. */
+export function isHex(ref: string): boolean {
+  return /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(ref.trim());
+}
+
+/** Lightness one shade moves an exact colour (palette steps 400 to 900 are 0.06 to 0.1 apart). */
+const SHADE_LIGHTNESS = 0.07;
+
+function hexToOklch(ref: string): Oklch | undefined {
+  if (!isHex(ref)) return undefined;
+  let h = ref.slice(1);
+  if (h.length === 3) h = [...h].map((c) => c + c).join("");
+  const n = (i: number) => parseInt(h.slice(i, i + 2), 16) / 255;
+  return rgbToOklch([n(0), n(2), n(4)]);
+}
+
+/** Whether a role's colour can take hover and active shades: a palette step or an exact colour. */
+export function canShade(ref: string): boolean {
+  return ref.includes(".") || isHex(ref);
+}
+
 export function resolveColor(ref: string, palettes: Palettes): ResolvedColor {
   const r = ref.trim();
+  const exact = hexToOklch(r);
+  // Written out as given, so the page gets exactly the colour in the config.
+  if (exact) return { ref: r.toLowerCase(), oklch: exact, css: r.toLowerCase() };
   const keyword = KEYWORDS[r];
   const oklch = keyword ?? resolveColorRef(r, palettes).oklch;
   return { ref: r, oklch, css: toCss(oklch) };
@@ -120,7 +156,7 @@ export function resolveColor(ref: string, palettes: Palettes): ResolvedColor {
 
 /** Build palettes and resolve every role in both modes. Throws ColorRefError on a bad reference. */
 export function resolveTheme(config: KerfConfig): Theme {
-  const palettes = generatePalettes(config.brand);
+  const palettes = generatePalettes(config.brand, config.palettes);
   const values = { ...DEFAULT_ROLES, ...config.color };
   const roles: Theme["roles"] = {};
   for (const [name, value] of Object.entries(values)) {

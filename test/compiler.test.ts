@@ -732,7 +732,7 @@ describe("links and controls for touch and keyboard", () => {
 
   test("a summary gets a tap target and focus ring, only when a page has one", () => {
     expect(one(`<details><summary>More</summary>x</details>`).css).toContain(
-      ":where(summary) {\n  min-height: 2.75rem;\n  cursor: pointer;\n}",
+      ":where(summary) {\n  min-height: 2.75rem;\n  align-content: center;\n  cursor: pointer;\n}",
     );
     expect(one(`<p>x</p>`).css).not.toContain("summary");
   });

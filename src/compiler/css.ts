@@ -1,4 +1,4 @@
-import { ON_DEMAND_ROLES, resolveColor, stateRef, type Mode } from "../theme/index.js";
+import { ON_DEMAND_ROLES, canShade, resolveColor, stateRef, type Mode } from "../theme/index.js";
 import type { ComponentProps } from "../config/index.js";
 import { has } from "../util.js";
 import { atomClass } from "./items.js";
@@ -415,7 +415,7 @@ function componentRules(name: string, variant: string | undefined, sys: System):
   const out = [rule(selector, [...reset, ...propsDeclarations(props, sys)])];
   if (def.interactive) {
     const n = def.hover ?? 1;
-    if (props.bg && sys.theme.roles[props.bg]!.light.ref.includes(".")) {
+    if (props.bg && canShade(sys.theme.roles[props.bg]!.light.ref)) {
       out.push(rule(`${selector}:hover`, [`background-color: var(${shadeVar(props.bg, n)})`]));
       out.push(rule(`${selector}:active`, [`background-color: var(${shadeVar(props.bg, n + 1)})`]));
     }
@@ -534,7 +534,9 @@ function codeRules(sys: System): string[] {
 /** <details>: the summary is a control, so it gets a tap target, a pointer and a focus ring. */
 function disclosureRules(sys: System, ring: string): string[] {
   return [
-    rule(":where(summary)", [`min-height: ${rem(sys.tapTarget)}`, "cursor: pointer"]),
+    // align-content centres the text in the tap height and, unlike flex,
+    // keeps the summary a list-item, so its disclosure triangle stays.
+    rule(":where(summary)", [`min-height: ${rem(sys.tapTarget)}`, "align-content: center", "cursor: pointer"]),
     rule(":where(summary):focus-visible", [`outline: 2px solid ${ring}`, "outline-offset: 2px"]),
   ];
 }

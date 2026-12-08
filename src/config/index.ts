@@ -127,7 +127,19 @@ export interface KerfConfig {
     /** Monospace font for code and the `mono` utility, the same way. */
     mono?: string;
   };
+  /**
+   * Colour roles: a palette step ("brand.600"), an exact colour ("#1663b0"),
+   * "white" or "black", or { light, dark } with one of those for each mode.
+   * A single step is mirrored for dark mode (600 becomes 400); a single
+   * exact colour stays the same, so give exact colours as { light, dark }.
+   */
   color?: Record<string, RoleValue>;
+  /**
+   * More palettes, made like brand from a hue and chroma, for roles to use as
+   * "<name>.<step>": `palettes: { green: { hue: 150, chroma: 0.12 } }` makes
+   * green.50 to green.950.
+   */
+  palettes?: Record<string, { hue: number; chroma?: number }>;
   space?: number[];
   text?: {
     base?: number;
