@@ -163,9 +163,10 @@ export function checkThemeContrast(
 ): Diagnostic[] {
   const out: Diagnostic[] = [];
   // Text pairs at the text level; border-* roles (field edges) at the 3:1
-  // non-text level of WCAG 1.4.11, whatever the text level.
+  // non-text level of WCAG 1.4.11, whatever the text level. So is the focus
+  // role, which draws the focus ring.
   const surfaces = Object.keys(theme.roles).filter((n) => n.startsWith("surface"));
-  const edges = Object.keys(theme.roles).filter((n) => n.startsWith("border-"));
+  const edges = Object.keys(theme.roles).filter((n) => n.startsWith("border-") || n === "focus");
   const pairs: Array<[string, string, ContrastOptions]> = [
     ...impliedPairs(theme).map(([f, b]): [string, string, ContrastOptions] => [f, b, options]),
     ...edges.flatMap((e) => surfaces.map((s): [string, string, ContrastOptions] => [e, s, { level: "AA", large: true }])),

@@ -164,3 +164,13 @@ describe("decoration", () => {
     expect(one(`<p><span s="mark" aria-hidden="true">New</span></p>`, cfg).found.length).toBe(1);
   });
 });
+
+describe("focus role", () => {
+  test("is held to 3:1 on every surface, and draws the ring", () => {
+    const pale = compile({ brand: { hue: 250 }, color: { focus: "neutral.200" } }, []);
+    expect(pale.diagnostics[0]?.message).toMatch(/^focus on surface — contrast .*needs 3:1$/);
+    const ok = compile({ brand: { hue: 250 }, color: { focus: "brand.700" } }, []);
+    expect(ok.diagnostics).toEqual([]);
+    expect(ok.css).toContain("outline: 2px solid var(--k-focus)");
+  });
+});
