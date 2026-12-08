@@ -103,6 +103,74 @@ export interface ComponentProps {
   hide?: boolean;
   /** Use the brand radius (the same as `round: true`). */
   radius?: boolean;
+  /** Width and height, from the space scale (icons, avatars, number badges). */
+  size?: number;
+  /** A share of the parent's width. */
+  width?: "quarter" | "third" | "half" | "two-thirds" | "three-quarters" | "full";
+  /** Grid columns: shares, auto or widths joined by ":", e.g. "3:2". */
+  cols?: string;
+  /** As many columns as fit, each at least this wide (a value from `widths`). */
+  fit?: number;
+  /** This item's own cross-axis alignment. */
+  self?: "start" | "center" | "end" | "stretch";
+  /** First or last in its row, stack or grid. */
+  order?: "first" | "last";
+  /** Content past the edges is cut off (rounded frames). */
+  clip?: boolean;
+  /** Scrolls up and down inside itself. */
+  "scroll-y"?: boolean;
+  /** Text on one line. */
+  nowrap?: boolean;
+  /** Figures of equal width, for numbers that change or line up. */
+  tabular?: boolean;
+  /** Struck through. */
+  strike?: boolean;
+  /** One of your own fonts, by its name under `fonts`. */
+  font?: string;
+  /** Colour role for an SVG shape's fill. */
+  fill?: string;
+  /** Colour role for an SVG shape's outline. */
+  stroke?: string;
+  /** Rises on hover and keyboard focus, with a deeper shadow. */
+  lift?: boolean;
+}
+
+/** One file of a font: where it's served, and which weights, styles and widths it holds. */
+export interface FontFile {
+  /** The URL the file is served at, e.g. "/fonts/archivo.woff2". */
+  src: string;
+  /** "400", or a range for a variable font: "400 800". */
+  weight?: string | number;
+  style?: "normal" | "italic";
+  /** A variable font's widths, e.g. "100% 125%". */
+  stretch?: string;
+  /** The characters the file covers, for subsets (CSS unicode-range). */
+  unicodeRange?: string;
+}
+
+/**
+ * A font of your own. Kerf writes its @font-face rules and, with `fallback`,
+ * a local font resized to the same metrics, so text takes the same room
+ * before the file arrives as after (no layout shift when it swaps in).
+ */
+export interface FontDef {
+  /** The family name, e.g. "Archivo". */
+  family: string;
+  files?: FontFile[];
+  /** What's used until the file arrives, and if it never does. */
+  generic?: "sans-serif" | "serif" | "monospace";
+  fallback?: {
+    /** Local fonts to resize, first found wins, e.g. ["Arial", "Liberation Sans"]. */
+    local: string[];
+    /** Percentages, measured against the first local font. */
+    sizeAdjust?: number;
+    ascent?: number;
+    descent?: number;
+    lineGap?: number;
+    /** Only for these weights or this style, when the fallback is a bold or italic face. */
+    weight?: string | number;
+    style?: "normal" | "italic";
+  };
 }
 
 export interface ComponentDef {
@@ -127,6 +195,11 @@ export interface KerfConfig {
     /** Monospace font for code and the `mono` utility, the same way. */
     mono?: string;
   };
+  /**
+   * Your own fonts, by name: `font <name>` in s= uses one, and brand.font or
+   * brand.mono may name one. Kerf writes the @font-face rules.
+   */
+  fonts?: Record<string, FontDef>;
   /**
    * Colour roles: a palette step ("brand.600"), an exact colour ("#1663b0"),
    * "white" or "black", or { light, dark } with one of those for each mode.

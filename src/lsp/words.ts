@@ -9,6 +9,7 @@ import {
   KEYWORD_PROPS,
   MAX_COLUMNS,
   NUMBER_PROPS,
+  NO_BREAKPOINT,
   SHADOWS,
   SPACE_PROPS,
   WEIGHTS,
@@ -79,13 +80,17 @@ const isNumber = (t: string) => /^\d+$/.test(t);
 
 /** The values a prop takes, for the word after it. */
 function valuesFor(prop: string, sys: System): string[] | undefined {
-  if ((SPACE_PROPS as readonly string[]).includes(prop)) return sys.space.map(String);
+  if ((SPACE_PROPS as readonly string[]).includes(prop) || prop === "size") return sys.space.map(String);
+  if (prop === "fit") return sys.widths.map(String);
+  if (prop === "delay") return ["100", "200", "300", "500"];
+  if (prop === "cols") return ["1:1", "2:1", "1:2", "3:2", "2:3", "1:auto", "auto:1"];
+  if (prop === "font") return Object.keys(sys.fonts);
   if (prop === "max" || prop === "height") return sys.widths.map(String);
   if ((GRID_PROPS as readonly string[]).includes(prop)) return Array.from({ length: MAX_COLUMNS }, (_, i) => String(i + 1));
   if (prop === "shadow") return SHADOWS.map(String);
   if (isKeywordProp(prop)) return [...KEYWORD_PROPS[prop]];
   if (prop === "ratio") return ["16:9", "4:3", "3:2", "1:1", "21:9", "9:16"];
-  if (prop === "round") return ["full"];
+  if (prop === "round") return ["lg", "full"];
   return undefined;
 }
 
@@ -112,7 +117,11 @@ export function groups(value: string, sys: System): Token[][] {
       out.push([t, ts[++i]!]);
     } else if (next && bare === "ratio" && /^\d/.test(next.text)) {
       out.push([t, ts[++i]!]);
-    } else if (next && bare === "round" && next.text === "full") {
+    } else if (next && bare === "cols" && /^(\d|auto)/.test(next.text)) {
+      out.push([t, ts[++i]!]);
+    } else if (next && bare === "font" && has(sys.fonts, next.text)) {
+      out.push([t, ts[++i]!]);
+    } else if (next && bare === "round" && (next.text === "full" || next.text === "lg")) {
       out.push([t, ts[++i]!]);
     } else {
       out.push([t]);
@@ -159,6 +168,14 @@ const FLAG_DETAIL: Record<string, string> = {
   relative: "a place for absolute children to sit in",
   absolute: "placed over the nearest relative parent (top, end…)",
   wrap: "long lines wrap instead of scrolling",
+  clip: "cut off what's past the edges (a rounded frame)",
+  "scroll-y": "scroll up and down inside, not the page",
+  nowrap: "text on one line",
+  tabular: "figures of equal width",
+  strike: "struck through",
+  lift: "rises on hover and focus, with a deeper shadow",
+  reveal: "arrives as it scrolls into view",
+  "until-target": "shown only when the URL's #fragment names it",
 };
 
 const PROP_DETAIL: Record<string, string> = {
@@ -187,12 +204,22 @@ const PROP_DETAIL: Record<string, string> = {
   align: "line children up across the layout",
   justify: "spread children along the layout",
   ratio: "a fixed shape (aspect ratio)",
-  round: "corners: the brand radius, or full",
+  round: "corners: the brand radius, lg, or full",
+  size: "width and height, from the space scale",
+  fit: "as many columns as fit, each at least this wide",
+  delay: "milliseconds before enter starts",
+  cols: "grid columns: shares, auto or widths (cols 3:2)",
+  font: "one of your fonts (fonts in the config)",
+  self: "this child's own alignment across the layout",
+  order: "first or last in its layout",
+  enter: "arrives when the page loads: rise, fade or draw",
+  width: "a share of the parent's width",
 };
 
 /** Words allowed after a breakpoint prefix: layout, spacing and type; not colours, components, prose or menu. */
 const atBreakpoint = (c: Completion) =>
-  c.kind !== "colour" && c.kind !== "component" && c.kind !== "prefix" && c.label !== "prose" && c.label !== "menu" && c.label !== "tabs";
+  c.kind !== "colour" && c.kind !== "component" && c.kind !== "prefix" && c.label !== "prose" && c.label !== "menu" && c.label !== "tabs" &&
+  !(NO_BREAKPOINT as readonly string[]).includes(c.label);
 /** Words allowed after hover: colours, round and shadow. */
 const onHover = (c: Completion) => c.kind === "colour" || c.label === "round" || c.label === "shadow";
 
@@ -206,7 +233,7 @@ function words(sys: System): Completion[] {
   const out: Completion[] = [];
   for (const name of Object.keys(sys.components)) out.push({ label: name, kind: "component", detail: "component", rank: 1 });
   for (const f of FLAGS) out.push({ label: f, kind: "word", detail: FLAG_DETAIL[f], rank: 2 });
-  for (const p of [...NUMBER_PROPS, ...Object.keys(KEYWORD_PROPS), "ratio"]) {
+  for (const p of [...NUMBER_PROPS, ...Object.keys(KEYWORD_PROPS), "ratio", "cols", ...(Object.keys(sys.fonts).length ? ["font"] : [])]) {
     out.push({ label: p, kind: "word", detail: PROP_DETAIL[p], again: true, rank: 2 });
   }
   out.push({ label: "round", kind: "word", detail: PROP_DETAIL.round, rank: 2 });
@@ -220,6 +247,8 @@ function words(sys: System): Completion[] {
   };
   for (const r of roles) colour(r, r, "text colour");
   for (const r of roles) colour(`bg-${r}`, r, "background");
+  for (const r of roles) colour(`fill-${r}`, r, "SVG fill");
+  for (const r of roles) colour(`stroke-${r}`, r, "SVG stroke");
   for (const side of COLOUR_PROPS.filter((p) => p.startsWith("border"))) {
     for (const r of roles) colour(`${side}-${r}`, r, side === "border" ? "1px border" : `1px border, ${side === "border-t" ? "top" : "bottom"}`);
   }

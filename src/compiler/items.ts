@@ -11,8 +11,10 @@ import {
   MAX_CLAMP,
   TEXT_ALIGN,
   NUMBER_PROPS,
+  NO_BREAKPOINT,
   PROPS,
   RATIO,
+  COLS,
   SPACE_PROPS,
   isFlag,
   isKeywordProp,
@@ -58,6 +60,8 @@ function vocabulary(sys: System, component?: string): string[] {
     ...Object.keys(KEYWORD_PROPS),
     "ratio",
     "round",
+    "cols",
+    "font",
     ...sys.text.keys(),
     ...Object.keys(WEIGHTS),
     ...TEXT_ALIGN.map((a) => `text-${a}`),
@@ -66,6 +70,8 @@ function vocabulary(sys: System, component?: string): string[] {
     ...roles.map((r) => `border-${r}`),
     ...roles.map((r) => `border-t-${r}`),
     ...roles.map((r) => `border-b-${r}`),
+    ...roles.map((r) => `fill-${r}`),
+    ...roles.map((r) => `stroke-${r}`),
   ];
 }
 
@@ -147,7 +153,8 @@ export function parseS(value: string, sys: System): Parsed {
         });
         if (isNumberProp(t) && isNumber(tokens[i + 1] ?? "")) i++;
         if (isKeywordProp(t) && (KEYWORD_PROPS[t] as readonly string[]).includes(tokens[i + 1] ?? "")) i++;
-        if ((t === "ratio" && RATIO.test(tokens[i + 1] ?? "")) || (t === "round" && tokens[i + 1] === "full")) i++;
+        if ((t === "ratio" && RATIO.test(tokens[i + 1] ?? "")) || (t === "round" && (tokens[i + 1] === "full" || tokens[i + 1] === "lg"))) i++;
+        if ((t === "cols" && COLS.test(tokens[i + 1] ?? "")) || (t === "font" && has(sys.fonts, tokens[i + 1] ?? ""))) i++;
         continue;
       }
       if (!t) {
@@ -173,6 +180,10 @@ export function parseS(value: string, sys: System): Parsed {
       }
       if (bp && prop === "tabs") {
         problems.push({ message: `${where}tabs — tabs can't change by breakpoint`, suggestion: "tabs" });
+        return;
+      }
+      if (bp && (NO_BREAKPOINT as readonly string[]).includes(prop)) {
+        problems.push({ message: `${where}${prop} — ${prop} can't change by breakpoint: it's the same at every width`, suggestion: tokens[i]!.slice(colon + 1) });
         return;
       }
       if (bp && prop === "menu") {
@@ -220,9 +231,27 @@ export function parseS(value: string, sys: System): Parsed {
       } else {
         atom("ratio", undefined);
       }
+    } else if (t === "cols") {
+      // "cols 3:2"; something like "cols 3/2" is still its value, and gets a message.
+      const next = tokens[i + 1];
+      if (next !== undefined && /^(\d|auto)/.test(next)) {
+        atom("cols", next);
+        i++;
+      } else {
+        atom("cols", undefined);
+      }
+    } else if (t === "font") {
+      const next = tokens[i + 1];
+      const names = Object.keys(sys.fonts);
+      if (next !== undefined && (has(sys.fonts, next) || (names.length && closest(next, names)))) {
+        atom("font", next);
+        i++;
+      } else {
+        atom("font", undefined);
+      }
     } else if (t === "round") {
-      if (tokens[i + 1] === "full") {
-        atom("round", "full");
+      if (tokens[i + 1] === "full" || tokens[i + 1] === "lg") {
+        atom("round", tokens[i + 1]);
         i++;
       } else if (tokens[i + 1] !== undefined && isNumber(tokens[i + 1]!)) {
         // "round 8": the radius is the brand's, set once in the config.
@@ -264,6 +293,10 @@ export function parseS(value: string, sys: System): Parsed {
       atom("fg", t);
     } else if (t.startsWith("bg-")) {
       atom("bg", t.slice(3));
+    } else if (t.startsWith("fill-")) {
+      atom("fill", t.slice(5));
+    } else if (t.startsWith("stroke-")) {
+      atom("stroke", t.slice(7));
     } else if (t.startsWith("border-t-") || t.startsWith("border-b-")) {
       atom(t.slice(0, 8) as Prop, t.slice(9));
     } else if (t.startsWith("border-")) {
@@ -274,8 +307,10 @@ export function parseS(value: string, sys: System): Parsed {
         | undefined;
       // fg-text-muted: text colours are the role alone.
       const role = t.startsWith("fg-") && has(sys.theme.roles, t.slice(3)) ? t.slice(3) : undefined;
+      // "half": a width missing its word.
+      const share = (KEYWORD_PROPS.width as readonly string[]).includes(t) ? `width ${t}` : undefined;
       const other = noWord(t);
-      const near = role ?? other?.word ?? (other ? undefined : closest(t, vocabulary(sys, prevComponent?.name)));
+      const near = role ?? share ?? other?.word ?? (other ? undefined : closest(t, vocabulary(sys, prevComponent?.name)));
       problems.push({
         message: other?.css
           ? `unknown "${where}${t}" — no Kerf word for this: write it in your own CSS (${other.css})`
@@ -296,9 +331,11 @@ export function atomClass(a: Atom, bp?: string): string {
   const base = isFlag(a.prop)
     ? a.prop
     : a.prop === "round"
-      ? a.value === "full" ? "round-full" : "round"
+      ? a.value === "full" ? "round-full" : a.value === "lg" ? "round-lg" : "round"
       : a.prop === "ratio"
         ? `ratio-${a.value.replace(":", "-")}`
+        : a.prop === "cols"
+          ? `cols-${a.value.replaceAll(":", "-")}`
         : `${a.prop}-${a.value}`;
   return bp ? `k-${bp}-${base}` : `k-${base}`;
 }
@@ -316,6 +353,8 @@ const PROPS_BY_LENGTH = [...PROPS].sort((a, b) => b.length - a.length);
 function parseAtomClass(rest: string, sys: System): Atom | Problem | undefined {
   if (isFlag(rest)) return { prop: rest, value: true };
   if (rest === "round") return { prop: "round", value: "brand" };
+  if (rest === "round-lg") return { prop: "round", value: "lg" };
+  if (rest.startsWith("cols-")) return validateAtom("cols", rest.slice(5).replaceAll("-", ":"), sys);
   const prop = PROPS_BY_LENGTH.find((p) => rest.startsWith(`${p}-`));
   if (!prop) return undefined;
   return validateAtom(prop, rest.slice(prop.length + 1), sys);
@@ -413,7 +452,10 @@ function closestClass(cls: string, sys: System): string | undefined {
   for (const [name, def] of Object.entries(sys.components)) {
     names.push(`k-${name}`, ...Object.keys(def.variants ?? {}).map((v) => `k-${name}--${v}`));
   }
-  const utilities: string[] = [...FLAGS, "round", "round-full", "ratio-16-9", "ratio-4-3", "ratio-1-1"];
+  const utilities: string[] = [...FLAGS, "round", "round-lg", "round-full", "ratio-16-9", "ratio-4-3", "ratio-1-1", "cols-1-1", "cols-2-1", "cols-1-2"];
+  for (const f of Object.keys(sys.fonts)) utilities.push(`font-${f}`);
+  for (const s of sys.space) utilities.push(`size-${s}`);
+  for (const w of sys.widths) utilities.push(`fit-${w}`);
   for (const s of sys.space) for (const p of SPACE_PROPS) utilities.push(`${p}-${s}`);
   for (const w of sys.widths) utilities.push(`max-${w}`);
   for (let n = 1; n <= MAX_COLUMNS; n++) utilities.push(`grid-${n}`, `span-${n}`);
@@ -423,7 +465,7 @@ function closestClass(cls: string, sys: System): string | undefined {
   for (const w of Object.keys(WEIGHTS)) utilities.push(`weight-${w}`);
   names.push(...utilities.map((u) => `k-${u}`));
   for (const r of Object.keys(sys.theme.roles)) {
-    names.push(`k-fg-${r}`, `k-bg-${r}`, `k-border-${r}`, `k-border-t-${r}`, `k-border-b-${r}`);
+    names.push(`k-fg-${r}`, `k-bg-${r}`, `k-border-${r}`, `k-border-t-${r}`, `k-border-b-${r}`, `k-fill-${r}`, `k-stroke-${r}`);
   }
   // Only suggest breakpoint classes for something that looks like one.
   const bp = /^k-([a-z0-9]+)-/.exec(cls)?.[1];

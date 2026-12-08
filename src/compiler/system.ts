@@ -1,6 +1,6 @@
 import { contrastRatio } from "../color/index.js";
 import { DEFAULT_SPACE, checkConfig, checkPair, checkTapTarget, requiredRatio } from "../check/index.js";
-import type { ComponentDef, ComponentProps, KerfConfig } from "../config/index.js";
+import type { ComponentDef, ComponentProps, FontDef, KerfConfig } from "../config/index.js";
 import { formatRatio, type Diagnostic } from "../diagnostics.js";
 import { MODES, resolveColor, stateRef, type Theme } from "../theme/index.js";
 import { closest, has } from "../util.js";
@@ -48,6 +48,8 @@ export const FLAGS = [
   "menu", "prose", "tabs", "screen", "center", "measure", "scroll", "sticky", "grow", "no-shrink",
   "mono", "italic", "uppercase", "truncate", "no-underline", "cover", "contain", "show", "hide", "visually-hidden",
   "relative", "absolute", "wrap",
+  // 0.13: overflow, text, motion and the URL's #target.
+  "clip", "scroll-y", "nowrap", "tabular", "strike", "lift", "reveal", "until-target",
 ] as const;
 export type Flag = (typeof FLAGS)[number];
 export const isFlag = (p: string): p is Flag => (FLAGS as readonly string[]).includes(p);
@@ -64,7 +66,12 @@ export const MAX_CLAMP = 10;
 export const SHADOWS = [1, 2, 3] as const;
 
 /** Props that take a number: spacing, widths (`max 1024`), heights (`height 480`), grid columns and shadows. */
-export const NUMBER_PROPS = [...SPACE_PROPS, "max", "height", ...GRID_PROPS, "clamp", "shadow"] as const;
+export const NUMBER_PROPS = [...SPACE_PROPS, "max", "height", ...GRID_PROPS, "clamp", "shadow", "size", "fit", "delay"] as const;
+/** `delay 300`: milliseconds before `enter` starts, in steps of this, up to MAX_DELAY. */
+export const DELAY_STEP = 50;
+export const MAX_DELAY = 3000;
+/** Motion and #target words: one look at every width, so no breakpoint prefix. */
+export const NO_BREAKPOINT = ["enter", "delay", "reveal", "lift", "until-target"] as const;
 export type NumberProp = (typeof NUMBER_PROPS)[number];
 
 /** Words that set display: on a menu they only belong at a breakpoint. */
@@ -79,7 +86,18 @@ export const TEXT_ALIGN = ["start", "center", "end"] as const;
 export type Align = (typeof ALIGN)[number];
 export type Justify = (typeof JUSTIFY)[number];
 /** Props that take a word: "align start", "justify between". */
-export const KEYWORD_PROPS = { align: ALIGN, justify: JUSTIFY, "text-align": TEXT_ALIGN } as const;
+/** align-self: one child's own cross-axis alignment. */
+export const SELF = ["start", "center", "end", "stretch"] as const;
+/** Moved to the front or the back of its row, stack or grid (the reading order stays the markup's). */
+export const ORDER = ["first", "last"] as const;
+/** How an element arrives when the page loads: slides up, fades in, or (an SVG line) draws itself. */
+export const ENTER = ["rise", "fade", "draw"] as const;
+/** A share of the parent's width. */
+export const WIDTH = ["quarter", "third", "half", "two-thirds", "three-quarters", "full"] as const;
+export const WIDTH_PERCENT: Record<(typeof WIDTH)[number], string> = {
+  quarter: "25%", third: "33.3333%", half: "50%", "two-thirds": "66.6667%", "three-quarters": "75%", full: "100%",
+};
+export const KEYWORD_PROPS = { align: ALIGN, justify: JUSTIFY, "text-align": TEXT_ALIGN, self: SELF, order: ORDER, enter: ENTER, width: WIDTH } as const;
 export type KeywordProp = keyof typeof KEYWORD_PROPS;
 export const isKeywordProp = (p: string): p is KeywordProp => has(KEYWORD_PROPS, p);
 
@@ -106,15 +124,17 @@ export const DEFAULT_WIDTHS = [320, 480, 640, 768, 1024, 1280];
 
 /** `ratio 16:9`: width and height, whole numbers, as written in s=. */
 export const RATIO = /^([1-9]\d{0,3})[:/-]([1-9]\d{0,3})$/;
+/** `cols 3:2`, `cols 1:auto`, `cols 320:1`: grid tracks, each a share (1 to 12), auto, or a width from the width scale. */
+export const COLS = /^(?:[1-9]\d*|auto)(?::(?:[1-9]\d*|auto)){1,5}$/;
 /** `round` uses the brand radius; `round full` makes a circle or pill. */
-export const ROUNDS = ["brand", "full"] as const;
+export const ROUNDS = ["brand", "lg", "full"] as const;
 export type Round = (typeof ROUNDS)[number];
 
 /**
  * `hover:` changes only these: colours, and corners. Anything that changes
  * size or position would make the page jump under the pointer.
  */
-export const HOVER_PROPS = ["fg", "bg", "border", "border-t", "border-b", "round", "shadow"] as const;
+export const HOVER_PROPS = ["fg", "bg", "border", "border-t", "border-b", "fill", "stroke", "round", "shadow"] as const;
 export const HOVER = "hover";
 /**
  * `current:` applies on the element marked aria-current (the page or step
@@ -126,13 +146,19 @@ export type State = (typeof STATES)[number];
 export const isState = (p: string): p is State => (STATES as readonly string[]).includes(p);
 
 /** Props that take a colour role: text, background, and borders (all sides, top, bottom). */
-export const COLOUR_PROPS = ["fg", "bg", "border", "border-t", "border-b"] as const;
+export const COLOUR_PROPS = ["fg", "bg", "border", "border-t", "border-b", "fill", "stroke"] as const;
 export type ColourProp = (typeof COLOUR_PROPS)[number];
 
 /** One utility: a property and a validated value. Order of PROPS is CSS output order. */
 export type Atom =
   | { prop: Flag; value: true }
-  | { prop: SpaceProp | GridProp | "max" | "height"; value: number }
+  | { prop: SpaceProp | GridProp | "max" | "height" | "size" | "fit" | "delay"; value: number }
+  | { prop: "self"; value: (typeof SELF)[number] }
+  | { prop: "order"; value: (typeof ORDER)[number] }
+  | { prop: "enter"; value: (typeof ENTER)[number] }
+  | { prop: "width"; value: (typeof WIDTH)[number] }
+  | { prop: "cols"; value: string }
+  | { prop: "font"; value: string }
   | { prop: "align"; value: Align }
   | { prop: "justify"; value: Justify }
   | { prop: "text-align"; value: (typeof TEXT_ALIGN)[number] }
@@ -162,14 +188,23 @@ export const PROPS: readonly Prop[] = [
   "absolute",
   "max",
   "height",
+  "width",
+  "size",
   ...SPACE_PROPS,
   ...GRID_PROPS,
+  "cols",
+  "fit",
   "grow",
   "no-shrink",
   "align",
   "justify",
+  "self",
+  "order",
+  "clip",
+  "scroll-y",
   "text",
   "weight",
+  "font",
   "mono",
   "italic",
   "uppercase",
@@ -177,17 +212,27 @@ export const PROPS: readonly Prop[] = [
   "truncate",
   "clamp",
   "wrap",
+  "nowrap",
+  "tabular",
+  "strike",
   "no-underline",
   "fg",
   "bg",
   "border",
   "border-t",
   "border-b",
+  "fill",
+  "stroke",
   "ratio",
   "cover",
   "contain",
   "round",
   "shadow",
+  "lift",
+  "enter",
+  "delay",
+  "reveal",
+  "until-target",
   "show",
   "hide",
   "visually-hidden",
@@ -289,6 +334,8 @@ export interface System {
   font?: string;
   /** Monospace font for code and the `mono` utility. */
   mono?: string;
+  /** Your own fonts by name, for `font <name>` (and brand.font / brand.mono when they name one). */
+  fonts: Record<string, FontDef>;
   /** Mobile-first min-width breakpoints, smallest first. */
   breakpoints: Breakpoint[];
   /** Allowed max widths in px, for `max N`. */
@@ -374,6 +421,60 @@ export function validateAtom(prop: Prop, value: unknown, sys: System): Atom | Pr
     }
     return { prop, value: n };
   }
+  if (prop === "fit") {
+    const n = typeof value === "number" ? value : Number(value);
+    if (value === undefined || value === "" || !Number.isFinite(n)) {
+      return { message: `fit needs the narrowest a column may be, from the width scale (${sys.widths.join(", ")})`, suggestion: `fit ${sys.widths[0]}` };
+    }
+    if (!sys.widths.includes(n)) return { message: `fit ${n} — not in width scale`, suggestion: nearestInScale(n, sys.widths) };
+    return { prop, value: n };
+  }
+  if (prop === "size") {
+    const n = typeof value === "number" ? value : Number(value);
+    if (value === undefined || value === "" || !Number.isFinite(n)) {
+      return { message: `size needs a value from the space scale (${sys.space.join(", ")})` };
+    }
+    if (!sys.space.includes(n)) return { message: `size ${n} — not in space scale`, suggestion: nearestInScale(n, sys.space) };
+    return { prop, value: n };
+  }
+  if (prop === "delay") {
+    const n = typeof value === "number" ? value : Number(value);
+    if (value === undefined || value === "" || !Number.isInteger(n) || n < 0 || n > MAX_DELAY || n % DELAY_STEP) {
+      return {
+        message: `delay needs milliseconds, 0 to ${MAX_DELAY} in steps of ${DELAY_STEP}${value === undefined ? "" : ` (got ${value})`}`,
+        suggestion: Number.isFinite(n) ? `delay ${Math.min(MAX_DELAY, Math.max(0, Math.round(n / DELAY_STEP) * DELAY_STEP))}` : "delay 200",
+      };
+    }
+    return { prop, value: n };
+  }
+  if (prop === "cols") {
+    const v = String(value ?? "");
+    if (!COLS.test(v)) {
+      return {
+        message: value === undefined || value === "" ? "cols needs its columns, e.g. cols 3:2 or cols 1:auto" : `cols "${v}" — columns are shares (1 to 12), auto, or a width, joined by ":" (e.g. cols 3:2)`,
+        suggestion: value === undefined || value === "" ? "cols 1:1" : undefined,
+      };
+    }
+    for (const t of v.split(":")) {
+      if (t === "auto") continue;
+      const n = Number(t);
+      if (n > MAX_COLUMNS && !sys.widths.includes(n)) {
+        return { message: `cols ${v} — ${n} is neither a share (1 to ${MAX_COLUMNS}) nor in the width scale`, suggestion: nearestInScale(n, sys.widths) };
+      }
+    }
+    return { prop, value: v };
+  }
+  if (prop === "font") {
+    const v = String(value ?? "");
+    if (has(sys.fonts, v)) return { prop, value: v };
+    const names = Object.keys(sys.fonts);
+    return {
+      message: names.length
+        ? value === undefined ? `font needs a name from fonts in the config (${names.join(", ")})` : `font "${v}" — not in fonts (${names.join(", ")})`
+        : `font ${v} — no fonts in the config: add them under fonts, then font <name> picks one`,
+      suggestion: closest(v, names),
+    };
+  }
   if ((GRID_PROPS as readonly string[]).includes(prop)) {
     const n = typeof value === "number" ? value : Number(value);
     if (value === undefined || value === "" || !Number.isInteger(n) || n < 1 || n > MAX_COLUMNS) {
@@ -428,7 +529,8 @@ export function validateAtom(prop: Prop, value: unknown, sys: System): Atom | Pr
   if (prop === "round") {
     if (value === undefined || value === true || value === "" || value === "brand") return { prop, value: "brand" };
     if (value === "full") return { prop, value: "full" };
-    return { message: `round "${value}" — use round (the brand radius) or round full`, suggestion: "round full" };
+    if (value === "lg") return { prop, value: "lg" };
+    return { message: `round "${value}" — use round (the brand radius), round lg (three times it) or round full`, suggestion: "round full" };
   }
   const v = String(value);
   if (prop === "text") {
@@ -537,6 +639,7 @@ export function buildSystem(
     radius: config.brand.radius ?? DEFAULT_RADIUS,
     font: config.brand.font,
     mono: config.brand.mono,
+    fonts: config.fonts ?? {},
     breakpoints: Object.entries(config.breakpoints ?? DEFAULT_BREAKPOINTS)
       .map(([name, px]) => ({ name, px }))
       .sort((a, b) => a.px - b.px),
@@ -564,6 +667,26 @@ export function buildSystem(
     }
     if (p?.chroma !== undefined && !(Number.isFinite(p.chroma) && p.chroma >= 0 && p.chroma <= 0.4)) {
       diagnostics.push(err(`palettes.${name}.chroma — must be a number from 0 to 0.4, got ${json(p.chroma)}`));
+    }
+  }
+  for (const [name, f] of Object.entries(config.fonts ?? {})) {
+    const at = `fonts.${name}`;
+    if (!/^[a-z][a-z0-9-]*$/.test(name)) {
+      diagnostics.push(err(`${at} — a font name is lowercase letters, digits and hyphens, starting with a letter (it's the word after font in s=)`));
+    }
+    if (typeof f?.family !== "string" || !f.family.trim() || /[",;{}]/.test(f.family)) {
+      diagnostics.push(err(`${at}.family — the font's family name, e.g. "Archivo", got ${json(f?.family)}`));
+    }
+    for (const [i, file] of (f?.files ?? []).entries()) {
+      if (typeof file?.src !== "string" || !file.src.trim() || /["'()\s]/.test(file.src)) {
+        diagnostics.push(err(`${at}.files[${i}].src — the URL the file is served at, e.g. "/fonts/archivo.woff2", got ${json(file?.src)}`));
+      }
+    }
+    if (f?.generic !== undefined && !["sans-serif", "serif", "monospace"].includes(f.generic)) {
+      diagnostics.push(err(`${at}.generic — sans-serif, serif or monospace, got ${json(f.generic)}`));
+    }
+    if (f?.fallback && !(Array.isArray(f.fallback.local) && f.fallback.local.length)) {
+      diagnostics.push(err(`${at}.fallback.local — the local fonts to resize, e.g. ["Arial", "Liberation Sans"]`));
     }
   }
   for (const v of space) {

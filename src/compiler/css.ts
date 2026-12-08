@@ -1,5 +1,5 @@
 import { ON_DEMAND_ROLES, canShade, resolveColor, stateRef, type Mode } from "../theme/index.js";
-import type { ComponentProps } from "../config/index.js";
+import type { ComponentProps, FontDef } from "../config/index.js";
 import { has } from "../util.js";
 import { atomClass } from "./items.js";
 import {
@@ -8,6 +8,7 @@ import {
   KEYWORD_PROPS,
   PROPS,
   WEIGHTS,
+  WIDTH_PERCENT,
   propsToAtoms,
   shadeVar,
   validateAtom,
@@ -164,6 +165,45 @@ export function atomDeclarations(a: Atom, sys: System): string[] {
       return ["position: absolute"];
     case "height":
       return [`height: ${rem(a.value)}`];
+    case "size":
+      // A square that keeps its size in a row: icons, avatars, number badges.
+      return [`width: ${rem(a.value)}`, `height: ${rem(a.value)}`, "flex-shrink: 0"];
+    case "width":
+      return [`width: ${WIDTH_PERCENT[a.value]}`];
+    case "cols":
+      return ["display: grid", `grid-template-columns: ${colsTracks(a.value, sys)}`, "align-items: var(--k-align, stretch)"];
+    case "fit":
+      // As many columns as fit, none narrower than the width (or the screen, if that's narrower).
+      return ["display: grid", `grid-template-columns: repeat(auto-fill, minmax(min(100%, ${rem(a.value)}), 1fr))`, "align-items: var(--k-align, stretch)"];
+    case "self":
+      return [`align-self: ${a.value}`];
+    case "order":
+      return [`order: ${a.value === "first" ? -1 : 1}`];
+    case "clip":
+      return ["overflow: hidden"];
+    case "scroll-y":
+      return ["overflow-x: hidden", "overflow-y: auto"];
+    case "nowrap":
+      return ["white-space: nowrap"];
+    case "tabular":
+      return ["font-variant-numeric: tabular-nums"];
+    case "strike":
+      return ["text-decoration-line: line-through"];
+    case "font":
+      return [`font-family: var(--k-font-${a.value})`];
+    case "fill":
+      return [`fill: ${role(a.value)}`];
+    case "stroke":
+      return [`stroke: ${role(a.value)}`];
+    // Motion and #target: their rules are written apart (motionRules), inside
+    // prefers-reduced-motion where they move.
+    case "lift":
+    case "enter":
+    case "reveal":
+    case "until-target":
+      return [];
+    case "delay":
+      return [`--k-delay: ${a.value}ms`];
     case "wrap":
       // Long lines wrap at spaces, and a long word or URL breaks rather
       // than widening the page.
@@ -276,7 +316,8 @@ export function atomDeclarations(a: Atom, sys: System): string[] {
     case "sticky":
       // align-self: in a grid or flex row the item would otherwise stretch
       // to the row's height and have nowhere to stick.
-      return ["position: sticky", "top: 0", "align-self: start"];
+      // z-index: it stays above what scrolls under it, positioned or not.
+      return ["position: sticky", "top: 0", "align-self: start", "z-index: 1"];
     case "mono":
       return ["font-family: var(--k-font-mono)"];
     case "grow":
@@ -314,8 +355,70 @@ export function atomDeclarations(a: Atom, sys: System): string[] {
     case "contain":
       return ["object-fit: contain"];
     case "round":
-      return [`border-radius: ${a.value === "full" ? "9999px" : "var(--k-radius)"}`];
+      return [`border-radius: ${a.value === "full" ? "9999px" : a.value === "lg" ? "calc(var(--k-radius) * 3)" : "var(--k-radius)"}`];
   }
+}
+
+/** `cols 3:2` -> minmax(0, 3fr) minmax(0, 2fr); auto stays auto; a width is that wide. */
+export function colsTracks(value: string, sys: System): string {
+  return value
+    .split(":")
+    .map((t) => (t === "auto" ? "auto" : Number(t) > 12 && sys.widths.includes(Number(t)) ? rem(Number(t)) : `minmax(0, ${t}fr)`))
+    .join(" ");
+}
+
+const GENERIC: Record<NonNullable<FontDef["generic"]>, string> = {
+  "sans-serif": 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+  serif: 'Georgia, "Times New Roman", serif',
+  monospace: 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace',
+};
+
+const quoteFamily = (f: string) => `"${f.replace(/"/g, "")}"`;
+
+/** A font's stack: the family, its resized fallback, then the generic fonts. */
+export function ownFontStack(def: FontDef): string {
+  const fam = [quoteFamily(def.family)];
+  if (def.fallback?.local.length) fam.push(quoteFamily(`${def.family} fallback`));
+  return `${fam.join(", ")}, ${GENERIC[def.generic ?? "sans-serif"]}`;
+}
+
+const fontFormat = (src: string) =>
+  /\.woff2(\?|#|$)/.test(src) ? "woff2" : /\.woff(\?|#|$)/.test(src) ? "woff" : /\.otf(\?|#|$)/.test(src) ? "opentype" : "truetype";
+const face = (decls: string[]) => `@font-face {\n${decls.map((d) => `  ${d};`).join("\n")}\n}`;
+
+/** @font-face for each file, and the fallback resized to the font's metrics. */
+export function fontFaceRules(sys: System): string[] {
+  const out: string[] = [];
+  for (const def of Object.values(sys.fonts)) {
+    for (const f of def.files ?? []) {
+      const decls = [`font-family: ${quoteFamily(def.family)}`, `src: url("${f.src}") format("${fontFormat(f.src)}")`];
+      if (f.style) decls.push(`font-style: ${f.style}`);
+      if (f.weight !== undefined) decls.push(`font-weight: ${f.weight}`);
+      if (f.stretch) decls.push(`font-stretch: ${f.stretch}`);
+      // The fallback shows at once and the font swaps in when it arrives.
+      decls.push("font-display: swap");
+      if (f.unicodeRange) decls.push(`unicode-range: ${f.unicodeRange}`);
+      out.push(face(decls));
+    }
+    const fb = def.fallback;
+    if (fb?.local.length) {
+      const decls = [`font-family: ${quoteFamily(`${def.family} fallback`)}`, `src: ${fb.local.map((l) => `local(${quoteFamily(l)})`).join(", ")}`];
+      if (fb.style) decls.push(`font-style: ${fb.style}`);
+      if (fb.weight !== undefined) decls.push(`font-weight: ${fb.weight}`);
+      if (fb.sizeAdjust !== undefined) decls.push(`size-adjust: ${fb.sizeAdjust}%`);
+      if (fb.ascent !== undefined) decls.push(`ascent-override: ${fb.ascent}%`);
+      if (fb.descent !== undefined) decls.push(`descent-override: ${fb.descent}%`);
+      if (fb.lineGap !== undefined) decls.push(`line-gap-override: ${fb.lineGap}%`);
+      out.push(face(decls));
+    }
+  }
+  return out;
+}
+
+/** brand.font or brand.mono: one of your fonts by name, one family, or a full stack. */
+function brandStack(font: string | undefined, sys: System, system: string): string {
+  if (font && has(sys.fonts, font)) return ownFontStack(sys.fonts[font]!);
+  return fontStack(font, system);
 }
 
 function propsDeclarations(props: ComponentProps, sys: System): string[] {
@@ -423,7 +526,7 @@ function componentRules(name: string, variant: string | undefined, sys: System):
       out.push(rule(`${selector}:active`, [`background-color: var(${shadeVar(props.bg, n + 1)})`]));
     }
     if (!variant) {
-      const ring = has(sys.theme.roles, "accent") ? "accent" : "text";
+      const ring = has(sys.theme.roles, "focus") ? "focus" : has(sys.theme.roles, "accent") ? "accent" : "text";
       out.push(
         rule(`${selector}:focus-visible`, [`outline: 2px solid ${role(ring)}`, "outline-offset: 2px"]),
       );
@@ -462,7 +565,7 @@ const TEXT_FIELD =
  */
 function fieldRules(sys: System): string[] {
   const role = (r: string, fallback: string) => (has(sys.theme.roles, r) ? `var(--k-${r})` : fallback);
-  const ring = has(sys.theme.roles, "accent") ? "var(--k-accent)" : "var(--k-text)";
+  const ring = has(sys.theme.roles, "focus") ? "var(--k-focus)" : has(sys.theme.roles, "accent") ? "var(--k-accent)" : "var(--k-text)";
   return [
     rule(":where(input, select, textarea, button)", ["font: inherit", "color: inherit"]),
     rule(`:where(${TEXT_FIELD})`, [
@@ -673,6 +776,52 @@ function listLayoutRule(usage: Usage): string {
  * On hover a border changes colour only: a whole new 1px border would move
  * everything after it.
  */
+/**
+ * Motion and #target. enter, reveal and lift move only for people who haven't
+ * asked for less motion; translate (not transform) leaves an element's own
+ * transform alone, and rise doesn't start invisible, so a headline that rises
+ * in still counts as painted at once (Largest Contentful Paint).
+ */
+function motionRules(usage: Usage): string[] {
+  const used = (cls: string) => usage.atoms.has(cls);
+  const out: string[] = [];
+  const moving: string[] = [];
+  const ease = "cubic-bezier(0.2, 0.7, 0.2, 1)";
+  if (used("k-enter-rise")) {
+    out.push("@keyframes k-rise {\n  from { translate: 0 1rem; }\n}");
+    moving.push(rule(".k-enter-rise", [`animation: k-rise 0.8s ${ease} var(--k-delay, 0s) both`]));
+  }
+  if (used("k-enter-fade")) {
+    out.push("@keyframes k-fade {\n  from { opacity: 0; }\n}");
+    moving.push(rule(".k-enter-fade", ["animation: k-fade 0.6s ease var(--k-delay, 0s) both"]));
+  }
+  if (used("k-enter-draw")) {
+    // An SVG line with pathLength="1": the dash is the whole line, and it slides in.
+    out.push("@keyframes k-draw {\n  from { stroke-dashoffset: 1; }\n  to { stroke-dashoffset: 0; }\n}");
+    moving.push(rule(".k-enter-draw", ["stroke-dasharray: 1", "animation: k-draw 2s cubic-bezier(0.55, 0, 0.25, 1) var(--k-delay, 0s) both"]));
+  }
+  if (used("k-reveal")) {
+    // Driven by scrolling, not a script: it arrives as it comes into view.
+    // Browsers without scroll-driven animations show it as it is.
+    out.push("@keyframes k-reveal {\n  from { opacity: 0; translate: 0 1.5rem; }\n}");
+    moving.push(
+      `@supports (animation-timeline: view()) {\n${rule(".k-reveal", ["animation: k-reveal linear both", "animation-timeline: view()", "animation-range: entry 0% entry 60%"]).replace(/^(?=.)/gm, "  ")}\n}`,
+    );
+  }
+  if (used("k-lift")) {
+    out.push(rule(".k-lift", [`transition: translate 0.3s ${ease}, box-shadow 0.3s`]));
+    const lifted = ["box-shadow: var(--k-shadow-3)"];
+    out.push(rule(".k-lift:focus-visible,\n.k-lift:has(:focus-visible)", lifted));
+    out.push(`@media (hover: hover) {\n${rule(".k-lift:hover", lifted).replace(/^(?=.)/gm, "  ")}\n}`);
+    moving.push(rule(".k-lift:focus-visible,\n.k-lift:has(:focus-visible)", ["translate: 0 -4px"]));
+    moving.push(`@media (hover: hover) {\n${rule(".k-lift:hover", ["translate: 0 -4px"]).replace(/^(?=.)/gm, "  ")}\n}`);
+  }
+  if (moving.length) out.push(`@media (prefers-reduced-motion: no-preference) {\n${moving.join("\n\n").replace(/^(?=.)/gm, "  ")}\n}`);
+  // Shown only when the URL's #fragment names it: a message after a form posts without JavaScript.
+  if (used("k-until-target")) out.push(rule(".k-until-target:not(:target)", ["display: none"]));
+  return out;
+}
+
 function hoverDeclarations(a: Atom, sys: System): string[] {
   if (a.prop === "border") return [`border-color: ${role(a.value)}`];
   if (a.prop === "border-t") return [`border-top-color: ${role(a.value)}`];
@@ -688,10 +837,11 @@ function ratioOrder(value: string): number {
 
 export function buildCss(usage: Usage, sys: System): string {
   const usesProse = usage.atoms.has("k-prose");
-  const ring = has(sys.theme.roles, "accent") ? "var(--k-accent)" : "var(--k-text)";
+  const ring = has(sys.theme.roles, "focus") ? "var(--k-focus)" : has(sys.theme.roles, "accent") ? "var(--k-accent)" : "var(--k-text)";
   const shades = usedShades(usage, sys);
   const dark = rootVariables("dark", sys, shades);
   const blocks: string[] = [
+    ...fontFaceRules(sys),
     rule(":root", [
       "color-scheme: light dark",
       ...rootVariables("light", sys, shades),
@@ -699,7 +849,8 @@ export function buildCss(usage: Usage, sys: System): string {
       // The scales, for your own CSS: var(--k-space-16), var(--k-text-lg).
       ...[...new Set(sys.space)].sort((a, b) => a - b).map((n) => `--k-space-${n}: ${rem(n)}`),
       ...[...sys.text.values()].map((s) => `--k-text-${s.name}: ${fontSize(s)}`),
-      `--k-font-mono: ${fontStack(sys.mono, MONO)}`,
+      `--k-font-mono: ${brandStack(sys.mono, sys, MONO)}`,
+      ...Object.entries(sys.fonts).map(([name, def]) => `--k-font-${name}: ${ownFontStack(def)}`),
     ]),
     `@media (prefers-color-scheme: dark) {\n${rule(':root:not([data-theme="light"])', dark).replace(/^/gm, "  ")}\n}`,
     // "only": a page forced light (a reader's own choice, say) is never
@@ -724,7 +875,7 @@ export function buildCss(usage: Usage, sys: System): string {
       "margin: 0",
       "background-color: var(--k-surface)",
       "color: var(--k-text)",
-      `font-family: ${fontStack(sys.font)}`,
+      `font-family: ${brandStack(sys.font, sys, SYSTEM)}`,
       `font-size: ${rem(sys.baseStep.px)}`,
       `line-height: ${sys.baseStep.lineHeight}`,
     ]),
@@ -761,6 +912,9 @@ export function buildCss(usage: Usage, sys: System): string {
     rule(":where(iframe)", ["max-width: 100%", "border: 0"]),
     // A figure's 40px side indent would squeeze its image in any layout; space comes from stack and gap.
     rule(":where(figure)", ["margin-inline: 0"]),
+    // A word longer than the line breaks rather than widening the page (a
+    // long town name in a big heading on a narrow phone).
+    rule(":where(h1, h2, h3, h4, h5, h6)", ["overflow-wrap: break-word"]),
     ...(usage.fields ? fieldRules(sys) : []),
     // Prose content arrives at runtime, so its code and tables are styled too.
     ...(usage.code || usesProse ? codeRules(sys) : []),
@@ -803,7 +957,7 @@ export function buildCss(usage: Usage, sys: System): string {
           : a.prop === "weight"
             ? WEIGHTS[a.value]
           : a.prop === "round"
-            ? (a.value === "full" ? 1 : 0)
+            ? (a.value === "full" ? 2 : a.value === "lg" ? 1 : 0)
           : a.prop === "ratio"
             ? ratioOrder(a.value)
             : Object.keys(sys.theme.roles).indexOf(a.value);
@@ -837,6 +991,7 @@ export function buildCss(usage: Usage, sys: System): string {
     return out;
   };
   blocks.push(...utilityRules(usage.atoms.values()));
+  blocks.push(...motionRules(usage));
 
   // Hover, after the utilities it changes. Keyboard focus gets the same look
   // (on the element, or on a link or button inside it, such as a table row's),

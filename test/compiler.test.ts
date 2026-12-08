@@ -211,7 +211,7 @@ describe("layout flags: screen and center", () => {
     const r = one(`<body s="screen center">\n<main class="k-center">x</main>\n<p s="screen 16">y</p>\n</body>`);
     expect(r.html).toContain(`<body class="k-screen k-center">`);
     expect(r.diagnostics.map((d) => [d.line, d.message])).toEqual([
-      [3, "16 — a number needs a property before it (pad, pad-x, pad-y, pad-t, pad-b, gap, stack, row, gap-x, gap-y, top, bottom, start, end, scroll-pad-t, max, height, grid, span, clamp, shadow)"],
+      [3, "16 — a number needs a property before it (pad, pad-x, pad-y, pad-t, pad-b, gap, stack, row, gap-x, gap-y, top, bottom, start, end, scroll-pad-t, max, height, grid, span, clamp, shadow, size, fit, delay)"],
     ]);
     expect(r.css).toContain(".k-screen {\n  min-height: 100vh;\n  min-height: 100dvh;\n}");
     expect(r.css).toContain(".k-center {\n  display: grid;\n  place-items: center;\n}");
@@ -641,7 +641,7 @@ describe("fonts, side borders, sticky and links", () => {
 
   test("sticky stays in view, and works inside a grid", () => {
     const { css } = one(`<nav s="md:sticky">x</nav>`);
-    expect(css).toContain(".k-md-sticky {\n    position: sticky;\n    top: 0;\n    align-self: start;\n  }");
+    expect(css).toContain(".k-md-sticky {\n    position: sticky;\n    top: 0;\n    align-self: start;\n    z-index: 1;\n  }");
   });
 
   test("links: offset underline; nav links plain until hovered; the current page stands out", () => {

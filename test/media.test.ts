@@ -57,7 +57,7 @@ describe("media words", () => {
       [2, "syntax", "error", `ratio "16x9" — not width:height in whole numbers`, "ratio 16:9"],
       [3, "syntax", "error", "16:9 — a ratio needs ratio before it", "ratio 16:9"],
       [3, "media", "warning", "cover without ratio does nothing: the image keeps its own shape", "ratio 16:9 cover"],
-      [4, "syntax", "error", `unknown "half"`, undefined],
+      [4, "syntax", "error", `unknown "half"`, "width half"],
       [5, "syntax", "error", "cover and contain together — pick one", undefined],
     ]);
   });
