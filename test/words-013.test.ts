@@ -312,3 +312,23 @@ describe("enter words and reveal open", () => {
     expect(r.css).toContain("animation-timeline: view();");
   });
 });
+
+describe("reveal line, parallax, and two motions on one element", () => {
+  test("reveal line wipes the row in, then its children rise on the same trigger", () => {
+    const r = one(`<div s="row 16 pad-t 12 border-t-text reveal line"><h2 s="sm">Who it's for</h2></div>`);
+    expect(r.found).toEqual([]);
+    const motion = r.css.slice(r.css.indexOf("@media (prefers-reduced-motion: no-preference)"));
+    expect(motion).toContain(".k-reveal-line {\n      trigger-scope: --k-in;");
+    expect(motion).toMatch(/\.k-reveal-line > \* \{\n      animation-name: k-reveal;[^}]*animation-delay: calc\(var\(--k-delay, 0s\) \+ 0\.35s\);[^}]*animation-trigger: --k-in play-forwards;/);
+    expect(motion).not.toMatch(/\.k-reveal-line > \* \{[^}]*timeline-trigger/);
+  });
+  test("parallax moves a picture with the scroll", () => {
+    const r = one(`<div s="clip"><img src="a.jpg" alt="Calpe" width="16" height="9" s="ratio 16:9 cover parallax"></div>`);
+    expect(r.found).toEqual([]);
+    expect(r.css).toContain("animation-name: k-parallax;");
+    expect(r.css).toContain("scale: 1.14;");
+  });
+  test("two motions on one element: a warning", () => {
+    expect(one(`<img src="a.jpg" alt="A" width="4" height="3" s="reveal open parallax">`).found.map((f) => f[2])).toEqual(["reveal open and parallax on one element: only one of them plays"]);
+  });
+});

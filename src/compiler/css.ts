@@ -218,6 +218,8 @@ export function atomDeclarations(a: Atom, sys: System): string[] {
     case "enter":
     case "reveal":
     case "reveal-open":
+    case "reveal-line":
+    case "parallax":
     case "drift":
     case "until-target":
       return [];
@@ -817,21 +819,29 @@ function listLayoutRule(usage: Usage): string {
  * is. Longhands throughout: a minifier would fold them into the animation
  * shorthand, where view() isn't allowed, and drop the rule.
  */
-function revealRules(name: string, duration: string, ease: string, scrubRange: string): string[] {
+function revealRules(
+  name: string,
+  duration: string,
+  ease: string,
+  scrubRange: string,
+  keyframes = name,
+  delay = "var(--k-delay, 0s)",
+  // Children of a revealed element play on its trigger, not one of their own.
+  ownTrigger = true,
+): string[] {
   const triggered = "animation-trigger: --k-in play-forwards";
   return [
     `@supports (${triggered}) {\n${rule(`.${name}`, [
-      "trigger-scope: --k-in",
-      "timeline-trigger: --k-in view() entry 15% exit 100%",
-      `animation-name: ${name}`,
+      ...(ownTrigger ? ["trigger-scope: --k-in", "timeline-trigger: --k-in view() entry 15% exit 100%"] : []),
+      `animation-name: ${keyframes}`,
       `animation-duration: ${duration}`,
       `animation-timing-function: ${ease}`,
-      "animation-delay: var(--k-delay, 0s)",
+      `animation-delay: ${delay}`,
       "animation-fill-mode: both",
       triggered,
     ]).replace(/^(?=.)/gm, "  ")}\n}`,
     `@supports (animation-timeline: view()) and (not (${triggered})) {\n${rule(`.${name}`, [
-      `animation-name: ${name}`,
+      `animation-name: ${keyframes}`,
       "animation-timing-function: linear",
       "animation-fill-mode: both",
       "animation-timeline: view()",
@@ -880,6 +890,29 @@ function motionRules(usage: Usage): string[] {
     // A picture opens from its bottom edge up as it scrolls into view.
     out.push("@keyframes k-reveal-open {\n  from { clip-path: inset(100% 0 0 0); }\n}");
     moving.push(...revealRules("k-reveal-open", "1.2s", ease, "entry 0% cover 40%"));
+  }
+  if (used("k-reveal-line")) {
+    // A row under a rule: it wipes in from the start edge, so the rule draws
+    // across, and what's in it rises in a moment later.
+    out.push("@keyframes k-reveal-line {\n  from { clip-path: inset(-1em 100% -1em -1em); }\n  to { clip-path: inset(-1em -1em -1em -1em); }\n}");
+    if (!used("k-reveal")) out.push("@keyframes k-reveal {\n  from { opacity: 0; translate: 0 1.5rem; }\n}");
+    moving.push(...revealRules("k-reveal-line", "1.1s", ease, "entry 0% entry 80%"));
+    moving.push(...revealRules("k-reveal-line > *", "0.7s", ease, "entry 30% entry 100%", "k-reveal", "calc(var(--k-delay, 0s) + 0.35s)", false));
+  }
+  if (used("k-parallax")) {
+    // A picture in a clip frame moves a little slower than the page as it
+    // scrolls past, enlarged just enough that its edges never show.
+    out.push("@keyframes k-parallax {\n  from { translate: 0 -6%; }\n  to { translate: 0 6%; }\n}");
+    moving.push(
+      `@supports (animation-timeline: view()) {\n${rule(".k-parallax", [
+        "scale: 1.14",
+        "animation-name: k-parallax",
+        "animation-timing-function: linear",
+        "animation-fill-mode: both",
+        "animation-timeline: view()",
+        "animation-range: cover 0% cover 100%",
+      ]).replace(/^(?=.)/gm, "  ")}\n}`,
+    );
   }
   if (used("k-drift")) {
     // A strip whose content is there twice drifts left by one copy, then

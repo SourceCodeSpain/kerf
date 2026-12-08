@@ -121,7 +121,7 @@ export function groups(value: string, sys: System): Token[][] {
       out.push([t, ts[++i]!]);
     } else if (next && bare === "font" && has(sys.fonts, next.text)) {
       out.push([t, ts[++i]!]);
-    } else if (next && bare === "reveal" && next.text === "open") {
+    } else if (next && bare === "reveal" && (next.text === "open" || next.text === "line")) {
       out.push([t, ts[++i]!]);
     } else if (next && bare === "round" && (next.text === "full" || next.text === "lg")) {
       out.push([t, ts[++i]!]);
@@ -182,6 +182,8 @@ const FLAG_DETAIL: Record<string, string> = {
   upright: "not italic",
   drift: "a strip that drifts sideways in a loop (put its content in twice)",
   "reveal-open": "a picture that opens as it scrolls into view (written reveal open)",
+  "reveal-line": "a ruled row: the rule draws across, then its text (written reveal line)",
+  parallax: "a picture in a clip frame moves slower than the page",
 };
 
 const PROP_DETAIL: Record<string, string> = {

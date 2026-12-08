@@ -50,7 +50,7 @@ export const FLAGS = [
   "relative", "absolute", "wrap",
   // 0.13: overflow, text, motion and the URL's #target.
   "clip", "scroll-y", "nowrap", "tabular", "strike", "lift", "reveal", "until-target",
-  "fixed", "upright", "drift", "reveal-open",
+  "fixed", "upright", "drift", "reveal-open", "reveal-line", "parallax",
 ] as const;
 export type Flag = (typeof FLAGS)[number];
 export const isFlag = (p: string): p is Flag => (FLAGS as readonly string[]).includes(p);
@@ -75,7 +75,7 @@ export const MAX_WORDS = 24;
 export const DELAY_STEP = 50;
 export const MAX_DELAY = 3000;
 /** Motion and #target words: one look at every width, so no breakpoint prefix. */
-export const NO_BREAKPOINT = ["enter", "delay", "reveal", "reveal-open", "lift", "until-target", "drift"] as const;
+export const NO_BREAKPOINT = ["enter", "delay", "reveal", "reveal-open", "reveal-line", "parallax", "lift", "until-target", "drift"] as const;
 export type NumberProp = (typeof NUMBER_PROPS)[number];
 
 /** Words that set display: on a menu they only belong at a breakpoint. */
@@ -246,6 +246,8 @@ export const PROPS: readonly Prop[] = [
   "delay",
   "reveal",
   "reveal-open",
+  "reveal-line",
+  "parallax",
   "drift",
   "until-target",
   "show",

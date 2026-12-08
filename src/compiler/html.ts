@@ -814,6 +814,19 @@ export function compileHtml(
     }
 
     if (atoms.get("enter")?.value === "words") splitWords(el, line);
+    // Each of these is an animation of its own: on one element, the later
+    // one replaces the other.
+    const moves = ["enter", "reveal", "reveal-open", "reveal-line", "parallax", "drift"].filter((m) => atoms.has(m as Atom["prop"]));
+    if (moves.length > 1) {
+      const word = (m: string) => (m === "enter" ? `enter ${atoms.get("enter")!.value}` : m.replace("-", " "));
+      diagnostics.push({
+        rule: "syntax",
+        severity: "warning",
+        ...where(line ?? 0),
+        message: `${moves.map(word).join(" and ")} on one element: only one of them plays`,
+        suggestion: `${word(moves[1]!)} on a wrapper around it`,
+      });
+    }
 
     // Work out what this element's text sits on.
     const comp = components[0];

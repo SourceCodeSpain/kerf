@@ -156,7 +156,7 @@ export function parseS(value: string, sys: System): Parsed {
         });
         if (isNumberProp(t) && isNumber(tokens[i + 1] ?? "")) i++;
         if (isKeywordProp(t) && (KEYWORD_PROPS[t] as readonly string[]).includes(tokens[i + 1] ?? "")) i++;
-        if ((t === "ratio" && RATIO.test(tokens[i + 1] ?? "")) || (t === "round" && (tokens[i + 1] === "full" || tokens[i + 1] === "lg")) || (t === "reveal" && tokens[i + 1] === "open")) i++;
+        if ((t === "ratio" && RATIO.test(tokens[i + 1] ?? "")) || (t === "round" && (tokens[i + 1] === "full" || tokens[i + 1] === "lg")) || (t === "reveal" && (tokens[i + 1] === "open" || tokens[i + 1] === "line"))) i++;
         if ((t === "cols" && COLS.test(tokens[i + 1] ?? "")) || (t === "font" && has(sys.fonts, tokens[i + 1] ?? ""))) i++;
         continue;
       }
@@ -204,9 +204,10 @@ export function parseS(value: string, sys: System): Parsed {
       else items.push(bp ? { kind: "atom", atom: r, bp } : state ? { kind: "atom", atom: r, state } : { kind: "atom", atom: r });
     };
 
-    if (t === "reveal" && tokens[i + 1] === "open") {
-      // "reveal open": a picture that opens as it scrolls into view.
-      atom("reveal-open", true);
+    if (t === "reveal" && (tokens[i + 1] === "open" || tokens[i + 1] === "line")) {
+      // "reveal open": a picture that opens as it scrolls into view;
+      // "reveal line": a ruled row whose rule draws across, then its text.
+      atom(`reveal-${tokens[i + 1]}` as Prop, true);
       i++;
     } else if (isFlag(t)) {
       atom(t, true);
