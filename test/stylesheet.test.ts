@@ -82,3 +82,13 @@ a:hover { color: inherit; }
     expect(r.ok).toBe(false);
   });
 });
+
+test("the size in a font shorthand is checked like font-size", async () => {
+  const { compile } = await import("../src/index.js");
+  const r = compile({ brand: { hue: 250 } }, [], "kerf.config.js", [
+    { path: "src/site.css", source: "a { font: 600 1.1rem/1.3 serif; }\nb { font: 700 var(--k-text-lg)/2.2rem serif; }\nc { font: italic 1rem serif; }\nd { font: 500 1.1em/1 serif; }" },
+  ]);
+  const css = r.diagnostics.filter((d) => d.rule === "css");
+  expect(css.map((d) => d.line)).toEqual([1]);
+  expect(css[0]!.message).toContain("1.1rem is not a text step");
+});

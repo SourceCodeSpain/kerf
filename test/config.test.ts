@@ -82,3 +82,30 @@ test("on-X-name is checked against X when there's no X-name role", async () => {
   expect(diagnostics.some((d) => d.severity === "error" && d.message.startsWith("on-deep-muted on deep"))).toBe(true);
   expect(diagnostics.some((d) => d.message.startsWith("on-deep on"))).toBe(false);
 });
+
+describe("text.sizes", () => {
+  test("adds a fixed step where its size falls, and can resize a ratio step", async () => {
+    const { textScale } = await import("../src/compiler/system.js");
+    const t = textScale({ base: 17, ratio: 1.25, mobileRatio: 1.16, sizes: { md: 15, xl: 24 } });
+    expect([...t.keys()]).toEqual(["xs", "sm", "md", "base", "lg", "xl", "2xl", "3xl"]);
+    expect(t.get("md")).toMatchObject({ px: 15, minPx: 15 });
+    expect(t.get("xl")).toMatchObject({ px: 24, minPx: 24 });
+    expect(t.get("lg")!.minPx).toBeLessThan(t.get("lg")!.px);
+  });
+
+  test("a sized step is a word and a variable, and your CSS can use its size", async () => {
+    const { compile } = await import("../src/index.js");
+    const r = compile({ brand: { hue: 250 }, text: { sizes: { md: 15 } } }, [{ path: "a.html", source: `<p s="md">x</p>` }], "kerf.config.js", [
+      { path: "src/site.css", source: "a { font-size: 15px; } b { font-size: 15.5px; }" },
+    ]);
+    expect(r.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    expect(r.css).toContain("--k-text-md: 0.9375rem");
+    expect(r.diagnostics.filter((d) => d.rule === "css").map((d) => d.line)).toEqual([1]);
+    expect(r.diagnostics.find((d) => d.rule === "css")?.message).toContain("15.5px");
+  });
+
+  test("a bad size, or a name that clashes with a colour role, is an error", () => {
+    const { diagnostics } = buildSystem({ brand: { hue: 250 }, text: { sizes: { md: 0, muted: 14, "Big": 30 } } });
+    expect(diagnostics.filter((d) => d.severity === "error").map((d) => d.message.split(" — ")[0])).toEqual(["text.sizes.md", "text.sizes.muted", "text.sizes.Big"]);
+  });
+});

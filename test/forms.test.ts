@@ -103,3 +103,9 @@ describe("images", () => {
     expect(css).toMatch(/\.k-border-border \{\n  border: 1px solid var\(--k-border\);\n\}/);
   });
 });
+
+test("interactive components are at least the tap target, so an icon-only button is too", async () => {
+  const { compile } = await import("../src/index.js");
+  const { css } = compile({ brand: { hue: 250 } }, [{ path: "a.html", source: `<button s="button" aria-label="Close"><svg aria-hidden="true"></svg></button>` }]);
+  expect(css).toMatch(/\.k-button \{[^}]*min-height: 2\.75rem;[^}]*min-width: 2\.75rem;/);
+});

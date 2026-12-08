@@ -324,17 +324,20 @@ export function trackingFor(px: number): number {
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export function textScale(config: KerfConfig["text"] = {}): Map<string, TextStep> {
-  const { base = 16, ratio = 1.25, steps = DEFAULT_TEXT_STEPS, mobileRatio } = config;
+  const { base = 16, ratio = 1.25, steps = DEFAULT_TEXT_STEPS, mobileRatio, sizes = {} } = config;
   const iBase = steps.includes("base") ? steps.indexOf("base") : 0;
-  return new Map(
-    steps.map((name, i) => {
-      const n = i - iBase;
-      const px = round2(base * ratio ** n);
-      // Only steps above base shrink on small screens; body and small text stay put.
-      const minPx = mobileRatio !== undefined && n > 0 ? Math.min(px, round2(base * mobileRatio ** n)) : px;
-      return [name, { name, px, minPx, lineHeight: lineHeightFor(px), tracking: trackingFor(px) }];
-    }),
-  );
+  const step = (name: string, px: number, minPx = px): TextStep => ({ name, px, minPx, lineHeight: lineHeightFor(px), tracking: trackingFor(px) });
+  const all = steps.map((name, i) => {
+    if (Object.hasOwn(sizes, name)) return step(name, sizes[name]!);
+    const n = i - iBase;
+    const px = round2(base * ratio ** n);
+    // Only steps above base shrink on small screens; body and small text stay put.
+    const minPx = mobileRatio !== undefined && n > 0 ? Math.min(px, round2(base * mobileRatio ** n)) : px;
+    return step(name, px, minPx);
+  });
+  for (const [name, px] of Object.entries(sizes)) if (!steps.includes(name)) all.push(step(name, px));
+  // Smallest first, as the ratio makes them, with any sized steps in their place.
+  return new Map(all.sort((a, b) => a.px - b.px).map((s) => [s.name, s]));
 }
 
 /** "nearest: 12 or 16" — the scale values either side of `n`. */
@@ -580,6 +583,13 @@ export function buildSystem(
     diagnostics.push(err(`text.mobileRatio — must be greater than 1 and no more than text.ratio, got ${json(t.mobileRatio)}`));
   }
   if (t.steps && new Set(t.steps).size !== t.steps.length) diagnostics.push(err(`text.steps — a name is there twice`));
+  for (const [name, px] of Object.entries(t.sizes ?? {})) {
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) diagnostics.push(err(`text.sizes.${name} — a step name is lowercase letters, digits and hyphens`));
+    if (!(Number.isFinite(px) && px > 0)) diagnostics.push(err(`text.sizes.${name} — must be a size in px greater than 0, got ${json(px)}`));
+    if (Object.hasOwn(theme.roles, `text-${name}`)) {
+      diagnostics.push(err(`text.sizes.${name} — --k-text-${name} would be both this size and the colour role text-${name}; pick another name`));
+    }
+  }
   const rules = config.rules ?? {};
   if (rules.contrast !== undefined && rules.contrast !== "AA" && rules.contrast !== "AAA") {
     diagnostics.push(err(`rules.contrast — "AA" or "AAA", got ${json(rules.contrast)}`, String(rules.contrast).toUpperCase() === "AAA" ? `"AAA"` : `"AA"`));

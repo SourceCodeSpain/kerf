@@ -410,6 +410,9 @@ function componentRules(name: string, variant: string | undefined, sys: System):
           "text-decoration: none",
           "font-family: inherit",
           "cursor: pointer",
+          // The tap target whatever is inside: an icon-only button has no line of text to make it tall.
+          `min-height: ${rem(sys.tapTarget)}`,
+          `min-width: ${rem(sys.tapTarget)}`,
         ]
       : [];
   const out = [rule(selector, [...reset, ...propsDeclarations(props, sys)])];

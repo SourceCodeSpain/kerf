@@ -150,6 +150,13 @@ export interface KerfConfig {
      * they grow from this ratio to `ratio` at 1280px. Checks use the smaller size.
      */
     mobileRatio?: number;
+    /**
+     * Steps with a size of their own, in px, fixed at every width: a step
+     * named in `steps` takes this size instead of the ratio's, and a new name
+     * is added where its size falls (`sizes: { md: 15 }` puts md between sm
+     * and base). For a design whose sizes don't sit on one ratio.
+     */
+    sizes?: Record<string, number>;
   };
   rules?: {
     contrast?: "AA" | "AAA";

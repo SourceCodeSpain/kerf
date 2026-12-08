@@ -54,6 +54,38 @@ function declarations(source: string): { decls: Declaration[]; ignored: Set<numb
   return { decls, ignored, text };
 }
 
+/**
+ * The size in a font shorthand: the first part that is a length or a
+ * function, without its /line-height. "600 var(--k-text-ui)/2rem serif"
+ * gives the var(), which passes; a keyword-only font gives nothing.
+ */
+function fontSize(value: string): string | undefined {
+  let depth = 0;
+  let cur = "";
+  const words: string[] = [];
+  for (const ch of value) {
+    if (ch === "(") depth++;
+    if (ch === ")") depth--;
+    if (/\s/.test(ch) && depth === 0) {
+      if (cur) words.push(cur);
+      cur = "";
+    } else cur += ch;
+  }
+  if (cur) words.push(cur);
+  for (const w of words) {
+    let d = 0;
+    let i = 0;
+    for (; i < w.length; i++) {
+      if (w[i] === "(") d++;
+      if (w[i] === ")") d--;
+      if (w[i] === "/" && d === 0) break;
+    }
+    const size = w.slice(0, i);
+    if (LENGTH.test(size) || /^[a-z-]+\(/i.test(size) || /^\d*\.?\d+(%|em|ex|ch|vw|vh|cqi)$/i.test(size)) return size;
+  }
+  return undefined;
+}
+
 /** Top-level space-separated parts of a value: "1px solid rgb(0 0 0)" -> 3 parts. */
 function parts(value: string): string[] {
   const out: string[] = [];
@@ -201,14 +233,16 @@ export function checkStylesheet(source: string, file: string, sys: System, sever
       continue;
     }
 
-    if (d.prop === "font-size") {
-      const m = LENGTH.exec(d.value.trim());
+    if (d.prop === "font-size" || d.prop === "font") {
+      // In the shorthand (font: 600 1.1rem/1.3 serif) the size is the first length.
+      const size = d.prop === "font" ? fontSize(d.value) : d.value.trim();
+      const m = size ? LENGTH.exec(size) : null;
       if (!m) continue;
       const n = px(m);
       const steps = [...sys.text.values()];
       if (steps.some((s) => s.px === n || s.minPx === n)) continue;
       const near = steps.reduce((a, b) => (Math.abs(b.px - n) < Math.abs(a.px - n) ? b : a));
-      report(d, "not a text step", `var(--k-text-${near.name})`);
+      report(d, d.prop === "font" ? `${size} is not a text step` : "not a text step", `var(--k-text-${near.name})`);
       continue;
     }
 
