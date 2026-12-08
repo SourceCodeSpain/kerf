@@ -21,3 +21,10 @@ describe("config values a typo would turn into a default", () => {
   });
 });
 
+
+describe("line height", async () => {
+  const { lineHeightFor } = await import("../src/compiler/system.js");
+  test("roomy for reading text, a lead paragraph included; tighter as headings grow", () => {
+    expect([16, 20, 21, 24, 26, 32, 40, 60].map(lineHeightFor)).toEqual([1.5, 1.5, 1.4, 1.4, 1.25, 1.25, 1.1, 1]);
+  });
+});

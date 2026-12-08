@@ -306,6 +306,8 @@ export const DEFAULT_BREAKPOINTS: Record<string, number> = { sm: 640, md: 768, l
 /** Line height by size: roomy for body text, tighter as headings grow. */
 export function lineHeightFor(px: number): number {
   if (px <= 20) return 1.5;
+  // A lead paragraph lives here (lg on most scales): still reading text.
+  if (px <= 24) return 1.4;
   if (px <= 32) return 1.25;
   if (px <= 48) return 1.1;
   return 1;
