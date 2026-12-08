@@ -275,11 +275,40 @@ describe("open and drift", () => {
 });
 
 describe("reveal survives a minifier", () => {
-  test("is written in longhands, never the animation shorthand", () => {
-    const r = one(`<p s="reveal">a</p>`);
-    const rule = r.css.slice(r.css.indexOf(".k-reveal {"), r.css.indexOf("}", r.css.indexOf(".k-reveal {")));
-    expect(rule).toContain("animation-name: k-reveal;");
-    expect(rule).toContain("animation-timeline: view();");
-    expect(rule).not.toMatch(/animation: /);
+  test("plays once on scroll where it can, follows the scroll where it can't; longhands only", () => {
+    const r = one(`<p s="reveal delay 100">a</p>`);
+    const motion = r.css.slice(r.css.indexOf("@media (prefers-reduced-motion: no-preference)"));
+    expect(motion).toContain("@supports (animation-trigger: --k-in play-forwards) {\n    .k-reveal {\n      trigger-scope: --k-in;\n      timeline-trigger: --k-in view() entry 15% exit 100%;");
+    expect(motion).toContain("animation-delay: var(--k-delay, 0s);");
+    expect(motion).toContain("@supports (animation-timeline: view()) and (not (animation-trigger: --k-in play-forwards)) {");
+    expect(motion).toContain("animation-timeline: view();");
+    expect(motion).not.toMatch(/\.k-reveal \{[^}]*animation: /);
+  });
+});
+
+describe("enter words and reveal open", () => {
+  test("enter words splits a headline into words, read whole by screen readers", () => {
+    const r = one(`<h1 s="3xl enter words delay 100">Websites, built in <i>Calpe</i> by someone</h1>`);
+    expect(r.found).toEqual([]);
+    expect(r.html).toContain(`aria-label="Websites, built in Calpe by someone"`);
+    expect(r.html).toContain(`<span class="k-word" aria-hidden="true"><span>Websites,</span></span> <span class="k-word k-w1" aria-hidden="true"><span>built</span></span>`);
+    expect(r.html).toContain(`<i><span class="k-word k-w3" aria-hidden="true"><span>Calpe</span></span></i>`);
+    const motion = r.css.slice(r.css.indexOf("@media (prefers-reduced-motion: no-preference)"));
+    expect(motion).toContain("animation-delay: calc(var(--k-delay, 0s) + var(--k-wi, 0) * 45ms);");
+    expect(r.css).toContain(".k-w3 {\n  --k-wi: 3;\n}");
+  });
+
+  test("text with a link or template code isn't split, with a warning", () => {
+    expect(one(`<h1 s="enter words">Hi <a href="/">there</a></h1>`).found[0]?.[2]).toBe("enter words can't split text with a <a> in it, so it doesn't move");
+    const astro = compile(config, [{ path: "p.astro", source: `---\nconst n = "x";\n---\n<h1 s="enter words">Hi {n}</h1>` }]);
+    expect(astro.diagnostics.map((d) => d.message)).toEqual(["enter words can't split text with template code in it, so it doesn't move"]);
+  });
+
+  test("reveal open: a picture opens as it scrolls into view", () => {
+    const r = one(`<img src="a.jpg" alt="A" width="4" height="3" s="reveal open">`);
+    expect(r.found).toEqual([]);
+    expect(r.html).toContain(`class="k-reveal-open"`);
+    expect(r.css).toContain("@keyframes k-reveal-open {\n  from { clip-path: inset(100% 0 0 0); }\n}");
+    expect(r.css).toContain("animation-timeline: view();");
   });
 });

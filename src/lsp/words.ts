@@ -121,6 +121,8 @@ export function groups(value: string, sys: System): Token[][] {
       out.push([t, ts[++i]!]);
     } else if (next && bare === "font" && has(sys.fonts, next.text)) {
       out.push([t, ts[++i]!]);
+    } else if (next && bare === "reveal" && next.text === "open") {
+      out.push([t, ts[++i]!]);
     } else if (next && bare === "round" && (next.text === "full" || next.text === "lg")) {
       out.push([t, ts[++i]!]);
     } else {
@@ -179,6 +181,7 @@ const FLAG_DETAIL: Record<string, string> = {
   fixed: "pinned to the screen (top, bottom, start, end)",
   upright: "not italic",
   drift: "a strip that drifts sideways in a loop (put its content in twice)",
+  "reveal-open": "a picture that opens as it scrolls into view (written reveal open)",
 };
 
 const PROP_DETAIL: Record<string, string> = {
@@ -215,7 +218,7 @@ const PROP_DETAIL: Record<string, string> = {
   font: "one of your fonts (fonts in the config)",
   self: "this child's own alignment across the layout",
   order: "first or last in its layout",
-  enter: "arrives when the page loads: rise, fade, open or draw",
+  enter: "arrives when the page loads: rise, fade, open, words or draw",
   width: "a share of the parent's width",
   "min-height": "at least this tall, from the width scale",
   "col-start": "the grid column it starts at",

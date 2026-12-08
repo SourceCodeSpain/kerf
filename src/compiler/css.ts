@@ -10,6 +10,7 @@ import {
   WEIGHTS,
   WIDTH_PERCENT,
   TRACKING_EM,
+  MAX_WORDS,
   propsToAtoms,
   shadeVar,
   validateAtom,
@@ -216,6 +217,7 @@ export function atomDeclarations(a: Atom, sys: System): string[] {
     case "lift":
     case "enter":
     case "reveal":
+    case "reveal-open":
     case "drift":
     case "until-target":
       return [];
@@ -808,6 +810,37 @@ function listLayoutRule(usage: Usage): string {
  * everything after it.
  */
 /**
+ * reveal and reveal open: as the element scrolls into view, its animation
+ * plays through once, in its own time (and after its delay), where the
+ * browser has scroll-triggered animations. Where it only has scroll-driven
+ * ones, the animation follows the scrolling instead. Elsewhere it shows as it
+ * is. Longhands throughout: a minifier would fold them into the animation
+ * shorthand, where view() isn't allowed, and drop the rule.
+ */
+function revealRules(name: string, duration: string, ease: string, scrubRange: string): string[] {
+  const triggered = "animation-trigger: --k-in play-forwards";
+  return [
+    `@supports (${triggered}) {\n${rule(`.${name}`, [
+      "trigger-scope: --k-in",
+      "timeline-trigger: --k-in view() entry 15% exit 100%",
+      `animation-name: ${name}`,
+      `animation-duration: ${duration}`,
+      `animation-timing-function: ${ease}`,
+      "animation-delay: var(--k-delay, 0s)",
+      "animation-fill-mode: both",
+      triggered,
+    ]).replace(/^(?=.)/gm, "  ")}\n}`,
+    `@supports (animation-timeline: view()) and (not (${triggered})) {\n${rule(`.${name}`, [
+      `animation-name: ${name}`,
+      "animation-timing-function: linear",
+      "animation-fill-mode: both",
+      "animation-timeline: view()",
+      `animation-range: ${scrubRange}`,
+    ]).replace(/^(?=.)/gm, "  ")}\n}`,
+  ];
+}
+
+/**
  * Motion and #target. enter, reveal and lift move only for people who haven't
  * asked for less motion; translate and scale (not transform) leave an
  * element's own transform alone.
@@ -830,6 +863,24 @@ function motionRules(usage: Usage): string[] {
     out.push("@keyframes k-open {\n  from { clip-path: inset(0 0 100% 0); scale: 1.06; }\n}");
     moving.push(rule(".k-enter-open", [`animation: k-open 1.2s ${ease} var(--k-delay, 0s) both`]));
   }
+  if (used("k-enter-words")) {
+    // Kerf wraps each word in two spans when it compiles the page (html.ts):
+    // the outer one is a window cut at its bottom edge, the inner word rises
+    // into it, one word after another.
+    out.push("@keyframes k-word {\n  from { translate: 0 120%; }\n}");
+    moving.push(rule(".k-word", ["display: inline-block", "clip-path: inset(-1em -1em -0.15em -1em)"]));
+    moving.push(rule(".k-word > span", [
+      "display: inline-block",
+      `animation: k-word 0.95s ${ease} both`,
+      "animation-delay: calc(var(--k-delay, 0s) + var(--k-wi, 0) * 45ms)",
+    ]));
+    for (let i = 1; i < MAX_WORDS; i++) out.push(rule(`.k-w${i}`, [`--k-wi: ${i}`]));
+  }
+  if (used("k-reveal-open")) {
+    // A picture opens from its bottom edge up as it scrolls into view.
+    out.push("@keyframes k-reveal-open {\n  from { clip-path: inset(100% 0 0 0); }\n}");
+    moving.push(...revealRules("k-reveal-open", "1.2s", ease, "entry 0% cover 40%"));
+  }
   if (used("k-drift")) {
     // A strip whose content is there twice drifts left by one copy, then
     // starts again: an endless line. Paused while pointed at or focused.
@@ -847,20 +898,8 @@ function motionRules(usage: Usage): string[] {
     moving.push(rule(".k-enter-draw", ["stroke-dasharray: 1", "animation: k-draw 2s cubic-bezier(0.55, 0, 0.25, 1) var(--k-delay, 0s) both"]));
   }
   if (used("k-reveal")) {
-    // Driven by scrolling, not a script: it arrives as it comes into view.
-    // Browsers without scroll-driven animations show it as it is.
     out.push("@keyframes k-reveal {\n  from { opacity: 0; translate: 0 1.5rem; }\n}");
-    moving.push(
-      `@supports (animation-timeline: view()) {\n${rule(".k-reveal", [
-        // Longhands, and no duration: a minifier can't fold them into the
-        // animation shorthand, where view() isn't allowed and would drop the rule.
-        "animation-name: k-reveal",
-        "animation-timing-function: linear",
-        "animation-fill-mode: both",
-        "animation-timeline: view()",
-        "animation-range: entry 0% entry 60%",
-      ]).replace(/^(?=.)/gm, "  ")}\n}`,
-    );
+    moving.push(...revealRules("k-reveal", "0.9s", ease, "entry 0% entry 60%"));
   }
   if (used("k-lift")) {
     out.push(rule(".k-lift", [`transition: translate 0.3s ${ease}, box-shadow 0.3s`]));

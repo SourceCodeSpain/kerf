@@ -14,7 +14,7 @@ const soon = (d: Diagnostic): Diagnostic => (d.severity === "error" ? { ...d, se
 import { useAtom, useListLayout, type Usage } from "./css.js";
 import { BRACE_ATTRS, maskTemplate, type Format } from "./formats.js";
 import { atomClass, itemClasses, parseClasses, parseS, type Item } from "./items.js";
-import { DISPLAY_PROPS, WEIGHTS, componentProps, isFlag, isLargeText, lineHeightFor, type Atom, type Problem, type System } from "./system.js";
+import { DISPLAY_PROPS, MAX_WORDS, WEIGHTS, componentProps, isFlag, isLargeText, lineHeightFor, type Atom, type Problem, type System } from "./system.js";
 
 type Node = DefaultTreeAdapterMap["node"];
 type Element = DefaultTreeAdapterMap["element"];
@@ -813,6 +813,8 @@ export function compileHtml(
       }
     }
 
+    if (atoms.get("enter")?.value === "words") splitWords(el, line);
+
     // Work out what this element's text sits on.
     const comp = components[0];
     const def = comp && sys.components[comp.name];
@@ -1006,6 +1008,59 @@ export function compileHtml(
       const c = n as Element;
       return TEXT_CONTROLS.has(c.tagName) || opaque(c) || holdsText(c);
     });
+  /**
+   * enter words: each word of the element's text goes in two spans, which the
+   * stylesheet lets rise one after another. Screen readers get the sentence
+   * whole: it becomes the element's aria-label, and the word spans are hidden.
+   * Text with a link, a control, a picture or template code in it isn't split
+   * (a warning says why): it would lose what those are.
+   */
+  const splitWords = (el: Element, line: Loc | undefined) => {
+    const texts: Array<{ start: number; end: number }> = [];
+    let why = "";
+    const collect = (n: Element) => {
+      for (const c of n.childNodes) {
+        if (why) return;
+        if (c.nodeName === "#text") {
+          const loc = (c as { sourceCodeLocation?: { startOffset: number; endOffset: number } | null }).sourceCodeLocation;
+          if (!loc || isCode(loc.startOffset, loc.endOffset)) why = "template code";
+          else texts.push({ start: loc.startOffset, end: loc.endOffset });
+        } else if ("tagName" in c) {
+          const e = c as Element;
+          if (["a", "button", "input", "select", "textarea", "img", "svg", "picture", "video", "iframe"].includes(e.tagName)) why = `a <${e.tagName}>`;
+          else if (opaque(e)) why = "a component or template code";
+          else collect(e);
+        }
+      }
+    };
+    collect(el);
+    const tag = el.sourceCodeLocation?.startTag;
+    if (why || !tag || !texts.length) {
+      diagnostics.push({
+        rule: "syntax",
+        severity: "warning",
+        ...where(line ?? 0),
+        message: `enter words can't split text with ${why || "no words"} in it, so it doesn't move`,
+        suggestion: "enter rise",
+      });
+      return;
+    }
+    let i = 0;
+    for (const t of texts) {
+      const raw = source.slice(t.start, t.end);
+      const text = raw.replace(/\S+/g, (w) => {
+        const n = Math.min(i++, MAX_WORDS - 1);
+        const cls = n ? `k-word k-w${n}` : "k-word";
+        return `<span ${newClassAttr}="${cls}" aria-hidden="true"><span>${w}</span></span>`;
+      });
+      if (text !== raw) edits.push({ start: t.start, end: t.end, text });
+    }
+    if (!attr(el, "aria-label")) {
+      const label = allText(el).replace(/\s+/g, " ").trim().replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+      const end = source.slice(tag.startOffset, tag.endOffset).endsWith("/>") ? tag.endOffset - 2 : tag.endOffset - 1;
+      edits.push({ start: end, end, text: ` aria-label="${label}"` });
+    }
+  };
   /** An href as the source has it: with its template code, not the parser's filler. */
   const hrefAsWritten = (el: Element): string => {
     const l = el.sourceCodeLocation?.attrs?.href;

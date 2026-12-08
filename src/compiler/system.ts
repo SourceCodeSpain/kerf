@@ -50,7 +50,7 @@ export const FLAGS = [
   "relative", "absolute", "wrap",
   // 0.13: overflow, text, motion and the URL's #target.
   "clip", "scroll-y", "nowrap", "tabular", "strike", "lift", "reveal", "until-target",
-  "fixed", "upright", "drift",
+  "fixed", "upright", "drift", "reveal-open",
 ] as const;
 export type Flag = (typeof FLAGS)[number];
 export const isFlag = (p: string): p is Flag => (FLAGS as readonly string[]).includes(p);
@@ -70,10 +70,12 @@ export const SHADOWS = [1, 2, 3] as const;
 /** Props that take a number: spacing, widths (`max 1024`), heights (`height 480`), grid columns and shadows. */
 export const NUMBER_PROPS = [...SPACE_PROPS, "max", "height", "min-height", ...GRID_PROPS, "clamp", "shadow", "size", "fit", "delay"] as const;
 /** `delay 300`: milliseconds before `enter` starts, in steps of this, up to MAX_DELAY. */
+/** `enter words`: words after this many rise with the last one. */
+export const MAX_WORDS = 24;
 export const DELAY_STEP = 50;
 export const MAX_DELAY = 3000;
 /** Motion and #target words: one look at every width, so no breakpoint prefix. */
-export const NO_BREAKPOINT = ["enter", "delay", "reveal", "lift", "until-target", "drift"] as const;
+export const NO_BREAKPOINT = ["enter", "delay", "reveal", "reveal-open", "lift", "until-target", "drift"] as const;
 export type NumberProp = (typeof NUMBER_PROPS)[number];
 
 /** Words that set display: on a menu they only belong at a breakpoint. */
@@ -92,8 +94,8 @@ export type Justify = (typeof JUSTIFY)[number];
 export const SELF = ["start", "center", "end", "stretch"] as const;
 /** Moved to the front or the back of its row, stack or grid (the reading order stays the markup's). */
 export const ORDER = ["first", "last"] as const;
-/** How an element arrives when the page loads: slides up, fades in, opens from the top (a picture), or (an SVG line) draws itself. */
-export const ENTER = ["rise", "fade", "draw", "open"] as const;
+/** How an element arrives when the page loads: slides up, fades in, opens from the top (a picture), rises word by word (a headline), or (an SVG line) draws itself. */
+export const ENTER = ["rise", "fade", "draw", "open", "words"] as const;
 /** A share of the parent's width. */
 /** Space between letters: tighter for big headings, wider for small capitals. */
 export const TRACKING = ["tight", "normal", "wide", "wider"] as const;
@@ -243,6 +245,7 @@ export const PROPS: readonly Prop[] = [
   "enter",
   "delay",
   "reveal",
+  "reveal-open",
   "drift",
   "until-target",
   "show",
