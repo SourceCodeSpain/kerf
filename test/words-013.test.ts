@@ -263,11 +263,12 @@ describe("menu", () => {
 
 describe("open and drift", () => {
   test("enter open and drift move only without reduced motion; drift takes no breakpoint", () => {
-    const r = one(`<img src="a.jpg" alt="Calpe" width="4" height="3" s="enter open delay 300"><div s="scroll clip" tabindex="0" role="region" aria-label="Work"><div s="row 16 drift"><img src="b.jpg" alt="B" width="4" height="3"><img src="b.jpg" alt="" aria-hidden="true" width="4" height="3"></div></div>`);
+    const r = one(`<img src="a.jpg" alt="Calpe" width="4" height="3" s="enter open delay 300"><div s="scroll" tabindex="0" role="region" aria-label="Work"><div s="row 16 drift"><img src="b.jpg" alt="B" width="4" height="3"><img src="b.jpg" alt="" aria-hidden="true" width="4" height="3"></div></div>`);
     expect(r.found).toEqual([]);
     const motion = r.css.slice(r.css.indexOf("@media (prefers-reduced-motion: no-preference)"));
     expect(motion).toContain("animation: k-open 1.2s");
     expect(motion).toContain("animation: k-drift 80s linear infinite");
+    expect(motion).toContain(".k-scroll:has(> .k-drift) {\n    overflow-x: hidden;");
     expect(r.css).toContain("@keyframes k-drift {\n  to { translate: -50% 0; }\n}");
     expect(one(`<div s="md:drift">x</div>`).found[0]?.[2]).toMatch(/can't change by breakpoint/);
   });

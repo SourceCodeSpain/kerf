@@ -837,6 +837,9 @@ function motionRules(usage: Usage): string[] {
     out.push(rule(".k-drift", ["width: max-content", "flex-wrap: nowrap"]));
     moving.push(rule(".k-drift", ["animation: k-drift 80s linear infinite"]));
     moving.push(rule(".k-drift:hover,\n.k-drift:focus-within", ["animation-play-state: paused"]));
+    // Its scroll box clips while it drifts; with less motion it stands still,
+    // and the box scrolls so the strip can be swiped through.
+    moving.push(rule(".k-scroll:has(> .k-drift)", ["overflow-x: hidden"]));
   }
   if (used("k-enter-draw")) {
     // An SVG line with pathLength="1": the dash is the whole line, and it slides in.
