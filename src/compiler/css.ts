@@ -1060,6 +1060,10 @@ export function buildCss(usage: Usage, sys: System): string {
     // A sticky header stays above other sticky things (a contents list
     // scrolling away under it).
     rule(":where(header)", ["--k-z: 2"]),
+    // A clip box can shrink below its content, as a hidden one could: a tall
+    // screenshot in a ratio frame keeps the frame's height. min-height and
+    // the like still win.
+    usage.atoms.has("k-clip") ? rule(":where(.k-clip)", ["min-width: 0", "min-height: 0"]) : "",
     // A word longer than the line breaks rather than widening the page (a
     // long town name in a big heading on a narrow phone).
     rule(":where(h1, h2, h3, h4, h5, h6)", ["overflow-wrap: break-word"]),

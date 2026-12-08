@@ -58,6 +58,7 @@ describe("layout words", () => {
     const r = one(`<div s="clip"><div s="scroll-y height 480"><b s="nowrap tabular">1</b><s s="strike">2</s></div></div>`);
     expect(r.found).toEqual([]);
     expect(r.css).toContain(".k-clip {\n  overflow: clip;\n}");
+    expect(r.css).toContain(":where(.k-clip) {\n  min-width: 0;\n  min-height: 0;\n}");
     expect(r.css).toContain(".k-scroll-y {\n  overflow-x: hidden;\n  overflow-y: auto;\n}");
     expect(r.css).toContain(".k-tabular {\n  font-variant-numeric: tabular-nums;\n}");
     expect(r.css).toContain(".k-strike {\n  text-decoration-line: line-through;\n}");
