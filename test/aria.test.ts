@@ -99,6 +99,12 @@ describe("new checks are warnings first", () => {
 });
 
 describe("autocomplete and lang values", () => {
+  test("lang on <style> and <script> is the code's language, not a spoken one", () => {
+    const astro = `<main><h1>x</h1></main>\n<style lang="scss">p { color: red; }</style>\n<script lang="ts">let a = 1;</script>\n`;
+    expect(found(astro, "Page.astro")).toEqual([]);
+    expect(found(`<main><h1>x</h1><p lang="scss">x</p></main>\n`, "Page.astro").some((g) => g.includes(`lang="scss"`))).toBe(true);
+  });
+
   test("autocomplete grammar", () => {
     for (const ok of ["on", "off", "email", "section-a shipping street-address", "billing work tel", "username webauthn", "one-time-code"]) expect(badAutocomplete(ok)).toBeUndefined();
     expect(badAutocomplete("emial")).toEqual({ token: "emial" });

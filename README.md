@@ -93,6 +93,17 @@ export default withKerf({ /* your Next config */ });
 
 `s=` works in server and client components (`.jsx` and `.tsx`, and `.js` or `.mjs` files that use `s=` in JSX; other JavaScript is left alone), errors stop the build and show in the dev overlay, and `kerf-env.d.ts` (from `kerf init`) types the `s` attribute in TSX. With Vite and TypeScript, `kerf init` writes `src/kerf-env.d.ts` the same way; elsewhere, add `/// <reference types="@kerfcss/kerf/jsx" />` to a `.d.ts` file. webpack without Next can use `@kerfcss/kerf/loader` as a `pre` loader, and other tools that run PostCSS `@kerfcss/kerf/postcss` with the same `@kerf;` (it reports CSS problems only: run `npx kerf check` for the markup). From JavaScript, `compile()` from `@kerfcss/kerf` compiles and checks strings ([API](https://kerfcss.dev/docs/tools/#api)).
 
+With Astro:
+
+```js
+// astro.config.mjs
+import { defineConfig } from "astro/config";
+import kerf from "@kerfcss/kerf/astro";
+export default defineConfig({ integrations: [kerf()] });
+```
+
+`s=` compiles in `.astro` components and in the React, Vue and Svelte components under `src/`, errors stop `astro build` and show in the dev overlay, and the stylesheet is added to every page. In the Vite plugin itself, `include: ["src"]` limits the check on start to those folders.
+
 Your own CSS can use the same scales (`var(--k-space-16)`, `var(--k-text-lg)`, `var(--k-text-muted)`), and `.css` files in your project are checked: off-scale spacing, font sizes and raw colours are warnings, with the variable to use.
 
 `menu` turns a list of links into a panel a button opens on phones and a row from a breakpoint up, with the browser's `popover` and no JavaScript. `tabs` is a row of buttons with a panel for each: the build checks its shape, and `kerf.js` (written next to `kerf.css`, or `import "@kerfcss/kerf/tabs"` in a bundled app) adds the roles, ids and arrow keys screen readers expect. Without JavaScript, every panel shows. Buttons that open dialogs and popovers with `command` and `popovertarget` are checked too: a typo or the wrong kind of target is a build error.

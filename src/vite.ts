@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import type { HtmlTagDescriptor, Logger, Plugin, ViteDevServer } from "vite";
 import { buildCss, cssVars, emptyUsage, mergeUsage, type Usage } from "./compiler/css.js";
@@ -17,6 +18,13 @@ export interface KerfPluginOptions {
    * (default true). Turn off to import "virtual:kerf.css" yourself.
    */
   inject?: boolean;
+  /**
+   * Folders checked when a build or the dev server starts, relative to Vite's
+   * root (default: all of it, outside node_modules, dot-folders and outDir).
+   * Files outside them are still compiled when Vite loads them; they just
+   * aren't read up front. The Astro integration sets this to ["src"].
+   */
+  include?: string[];
 }
 
 /** The stylesheet's module id. `virtual:kerf.css` is an alias for it. */
@@ -132,7 +140,10 @@ export default function kerf(options: KerfPluginOptions = {}): Plugin {
    */
   async function scan() {
     pages.clear();
-    const all = (await walk(root)).filter((f) => !(outDir && key(f).startsWith(outDir + "/")));
+    const dirs = options.include?.map((d) => resolve(root, d)).filter((d) => existsSync(d)) ?? [root];
+    const all = (await Promise.all(dirs.map((d) => walk(d))))
+      .flat()
+      .filter((f) => !(outDir && key(f).startsWith(outDir + "/")));
     for (const f of all.filter(mayCompile)) compilePage(f, await readFile(f, "utf8"));
     for (const f of all.filter((f) => isStylesheet(key(f)))) checkCss(f, await readFile(f, "utf8"));
     refreshCss();
@@ -169,6 +180,10 @@ export default function kerf(options: KerfPluginOptions = {}): Plugin {
     enforce: "pre",
 
     configResolved(config) {
+      // One plugin instance can serve a dev server and then a build: Astro
+      // starts a server to sync content before it builds. A build forgets
+      // that server, so its errors fail the build instead of only being logged.
+      if (config.command === "build") server = undefined;
       root = config.root;
       outDir = key(resolve(root, config.build.outDir));
       logger = config.logger;
@@ -209,37 +224,43 @@ export default function kerf(options: KerfPluginOptions = {}): Plugin {
     // Components: rewrite s= before Vue, Svelte, Astro or esbuild see the file.
     // Sub-requests with a query (App.vue?vue&type=style) are parts of a file
     // already compiled whole.
-    transform(code, id) {
-      // Your own CSS: checked, never changed. Vite gives the file's text here before its CSS handling.
-      if (!id.includes("?") && isStylesheet(id) && id !== CSS_ID && system) {
-        checkCss(id, code);
-        refreshCss();
-        if (server) log(pages.get(key(id))?.diagnostics ?? []);
-        return undefined;
-      }
-      if (id.includes("?") || id.includes("/node_modules/") || !mayCompile(id) || !system) return undefined;
-      const format = viteFormatOf(id, code);
-      if (!format || format === "html") {
-        // A .js file that no longer uses s=: nothing of it in the stylesheet.
-        if (isJs(id) && pages.delete(key(id))) refreshCss();
-        return undefined;
-      }
-      const out = compilePage(id, code, format);
-      refreshCss();
-      const diagnostics = pages.get(key(id))?.diagnostics ?? [];
-      if (server) {
-        log(diagnostics);
-        const errors = diagnostics.filter((d) => d.severity === "error");
-        const hmr = server.config.server.hmr;
-        const overlay = !(typeof hmr === "object" && hmr.overlay === false);
-        if (errors.length && overlay) {
-          server.ws.send({
-            type: "error",
-            err: { plugin: "kerf", message: formatDiagnostics(errors), stack: "", id: errors[0]!.file },
-          });
+    // order "pre" puts this ahead of other plugins' own "pre" transforms:
+    // Astro compiles .astro files in one, and after that s= is inside
+    // JavaScript, out of reach.
+    transform: {
+      order: "pre",
+      handler(code, id) {
+        // Your own CSS: checked, never changed. Vite gives the file's text here before its CSS handling.
+        if (!id.includes("?") && isStylesheet(id) && id !== CSS_ID && system) {
+          checkCss(id, code);
+          refreshCss();
+          if (server) log(pages.get(key(id))?.diagnostics ?? []);
+          return undefined;
         }
-      }
-      return out === code ? undefined : { code: out, map: null };
+        if (id.includes("?") || id.includes("/node_modules/") || !mayCompile(id) || !system) return undefined;
+        const format = viteFormatOf(id, code);
+        if (!format || format === "html") {
+          // A .js file that no longer uses s=: nothing of it in the stylesheet.
+          if (isJs(id) && pages.delete(key(id))) refreshCss();
+          return undefined;
+        }
+        const out = compilePage(id, code, format);
+        refreshCss();
+        const diagnostics = pages.get(key(id))?.diagnostics ?? [];
+        if (server) {
+          log(diagnostics);
+          const errors = diagnostics.filter((d) => d.severity === "error");
+          const hmr = server.config.server.hmr;
+          const overlay = !(typeof hmr === "object" && hmr.overlay === false);
+          if (errors.length && overlay) {
+            server.ws.send({
+              type: "error",
+              err: { plugin: "kerf", message: formatDiagnostics(errors), stack: "", id: errors[0]!.file },
+            });
+          }
+        }
+        return out === code ? undefined : { code: out, map: null };
+      },
     },
 
     transformIndexHtml: {

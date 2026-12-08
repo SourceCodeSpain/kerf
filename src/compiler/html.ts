@@ -1363,7 +1363,9 @@ export function compileHtml(
         }
       }
 
-      for (const name of ["lang", "xml:lang"]) {
+      // On <style> and <script>, lang names the code's language (Vue, Svelte
+      // and Astro: lang="scss", lang="ts"), not a spoken one.
+      for (const name of tag === "style" || tag === "script" ? [] : ["lang", "xml:lang"]) {
         const v = known(name);
         const bad = v !== undefined ? badLang(v) : undefined;
         if (bad) fail("lang", `${name}="${v}" isn't a language code: screen readers can't pick the voice`, bad.fix ? `${name}="${bad.fix}"` : `a code like ${name}="en" or ${name}="es-ES"`);
