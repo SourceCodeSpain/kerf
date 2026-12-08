@@ -852,7 +852,9 @@ export function compileHtml(
     // (a logo's dot, a row of stars beside the count they stand for). WCAG
     // asks nothing of its contrast (1.4.3: pure decoration).
     const decorative = attr(el, "aria-hidden")?.value === "true" && !/[\p{L}\p{N}]/u.test(allText(el));
-    const setsColour = !decorative && (fg || bg || props.fg || props.bg);
+    // A box with nothing to read in it (a frame around a screenshot, a
+    // coloured strip): its colours have no text to be checked against.
+    const setsColour = !decorative && (fg || bg || props.fg || props.bg) && holdsText(el);
     const ownBg = bg ?? props.bg;
     const hoverFg = onHover.get("fg")?.value as string | undefined;
     const hoverBg = onHover.get("bg")?.value as string | undefined;
@@ -988,6 +990,22 @@ export function compileHtml(
     if (el.attrs.some((a) => a.name.startsWith("_"))) return true;
     return !!tag && codeChangesTag(el, tag);
   };
+  /**
+   * Could anything in this element be read: a letter or digit, template code
+   * where text goes (it fills in at runtime), a form control, or something
+   * Kerf can't see inside? Code in an attribute (aria-label={…}) isn't text.
+   */
+  const TEXT_CONTROLS = new Set(["input", "textarea", "select", "button", "option"]);
+  const holdsText = (el: Element): boolean =>
+    el.childNodes.some((n) => {
+      if (n.nodeName === "#text") {
+        const loc = (n as { sourceCodeLocation?: { startOffset: number; endOffset: number } | null }).sourceCodeLocation;
+        return /[\p{L}\p{N}]/u.test((n as { value: string }).value) || (!!loc && isCode(loc.startOffset, loc.endOffset));
+      }
+      if (!("tagName" in n)) return false;
+      const c = n as Element;
+      return TEXT_CONTROLS.has(c.tagName) || opaque(c) || holdsText(c);
+    });
   /** An href as the source has it: with its template code, not the parser's filler. */
   const hrefAsWritten = (el: Element): string => {
     const l = el.sourceCodeLocation?.attrs?.href;

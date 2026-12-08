@@ -237,3 +237,16 @@ describe("gaps found moving a whole site onto Kerf", () => {
     expect(one(`<p s="md:text-muted">a</p>`).found[0]?.[2]).toMatch(/colours can't change by breakpoint/);
   });
 });
+
+describe("a coloured box with nothing to read", () => {
+  const cfg: KerfConfig = { brand: { hue: 250 }, color: { device: "#1a1a1a" } };
+  const astro = (body: string) => compile(cfg, [{ path: "p.astro", source: `---\nconst n = "x";\n---\n${body}` }]).diagnostics.map((d) => d.message);
+  test("isn't checked: a frame around a screenshot", () => {
+    expect(astro(`<div s="bg-device pad 8"><img src="a.png" alt="" width="10" height="10"></div><a href="/x" aria-label={\`Open \${n}\`}>Open</a>`)).toEqual([]);
+  });
+  test("is checked once it holds text, code where text goes, or a field", () => {
+    expect(astro(`<div s="bg-device pad 8">Hi</div>`)).toHaveLength(1);
+    expect(astro(`<div s="bg-device pad 8">{n}</div>`)).toHaveLength(1);
+    expect(astro(`<div s="bg-device pad 8"><label>Name <input name="n"></label></div>`).length).toBeGreaterThanOrEqual(1);
+  });
+});
