@@ -211,7 +211,7 @@ describe("layout flags: screen and center", () => {
     const r = one(`<body s="screen center">\n<main class="k-center">x</main>\n<p s="screen 16">y</p>\n</body>`);
     expect(r.html).toContain(`<body class="k-screen k-center">`);
     expect(r.diagnostics.map((d) => [d.line, d.message])).toEqual([
-      [3, "16 — a number needs a property before it (pad, pad-x, pad-y, pad-t, pad-b, gap, stack, row, gap-x, gap-y, top, bottom, start, end, scroll-pad-t, max, height, grid, span, clamp, shadow, size, fit, delay)"],
+      [3, "16 — a number needs a property before it (pad, pad-x, pad-y, pad-t, pad-b, gap, stack, row, gap-x, gap-y, top, bottom, start, end, scroll-pad-t, max, height, min-height, grid, span, col-start, row-span, clamp, shadow, size, fit, delay)"],
     ]);
     expect(r.css).toContain(".k-screen {\n  min-height: 100vh;\n  min-height: 100dvh;\n}");
     expect(r.css).toContain(".k-center {\n  display: grid;\n  place-items: center;\n}");
@@ -630,18 +630,19 @@ describe("fonts, side borders, sticky and links", () => {
     expect(r.css).toContain("--k-font-mono: \"JetBrains Mono\", ui-monospace,");
   });
 
-  test("border-t- and border-b- take a role, like border-; not by breakpoint", () => {
+  test("border-t- and border-b- take a role, like border-; borders can start at a breakpoint, other colours can't", () => {
     const r = one(`<header s="border-b-border">a</header><footer class="k-border-t-border">b</footer>`);
     expect(r.diagnostics).toEqual([]);
     expect(r.css).toContain(".k-border-t-border {\n  border-top: 1px solid var(--k-border);\n}");
     expect(r.css).toContain(".k-border-b-border {\n  border-bottom: 1px solid var(--k-border);\n}");
-    expect(parseS("md:border-b-border", sys).problems[0]!.message).toMatch(/colours can't change by breakpoint/);
+    expect(parseS("md:border-b-border", sys).problems).toEqual([]);
+    expect(parseS("md:bg-accent", sys).problems[0]!.message).toMatch(/colours can't change by breakpoint/);
     expect(parseS("border-b-bordr", sys).problems.map((p) => p.suggestion)).toEqual(["border"]);
   });
 
   test("sticky stays in view, and works inside a grid", () => {
     const { css } = one(`<nav s="md:sticky">x</nav>`);
-    expect(css).toContain(".k-md-sticky {\n    position: sticky;\n    top: 0;\n    align-self: start;\n    z-index: 1;\n  }");
+    expect(css).toContain(".k-md-sticky {\n    position: sticky;\n    top: 0;\n    align-self: start;\n    z-index: var(--k-z, 1);\n  }");
   });
 
   test("links: offset underline; nav links plain until hovered; the current page stands out", () => {
@@ -763,8 +764,8 @@ describe("position, one gap of two, height and wrap", () => {
   test("an offset without a position does nothing: an error, with the fix", () => {
     const r = one(`<p s="top 8 md:end 16">x</p>`);
     expect(r.diagnostics.map((d) => d.message)).toEqual([
-      "top 8 moves only a positioned element — add absolute, relative or sticky",
-      "md:end 16 moves only a positioned element — add absolute, relative or sticky",
+      "top 8 moves only a positioned element — add absolute, relative, sticky or fixed",
+      "md:end 16 moves only a positioned element — add absolute, relative, sticky or fixed",
     ]);
     expect(r.diagnostics[0]!.suggestion).toBe("absolute top 8");
   });

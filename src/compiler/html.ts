@@ -716,13 +716,13 @@ export function compileHtml(
     }
     // An offset moves a positioned element only: without relative, absolute
     // or sticky (at any width) it does nothing.
-    const positioned = [...seen.keys()].some((k) => /:(relative|absolute|sticky)$/.test(k));
+    const positioned = [...seen.keys()].some((k) => /:(relative|absolute|sticky|fixed)$/.test(k));
     if (!positioned) {
       for (const [key, offset] of seen) {
         const [at, prop] = key.split(":") as [string, string];
         if (!["top", "bottom", "start", "end"].includes(prop)) continue;
         const p = at ? `${at}:` : "";
-        report([{ message: `${p}${prop} ${offset.value} moves only a positioned element — add absolute, relative or sticky`, suggestion: `absolute ${p}${prop} ${offset.value}` }], line);
+        report([{ message: `${p}${prop} ${offset.value} moves only a positioned element — add absolute, relative, sticky or fixed`, suggestion: `absolute ${p}${prop} ${offset.value}` }], line);
       }
     }
     // absolute is placed against the nearest positioned ancestor; with none,
@@ -968,7 +968,7 @@ export function compileHtml(
     next.hoverBg = hoverBg ?? parentHoverBg;
     next.ownBg = !!(bg ?? props.bg);
     next.interactive = !!def?.interactive;
-    if (["relative", "absolute", "sticky"].some((p) => seen.has(`:${p}`) || [...seen.keys()].some((k) => k.endsWith(`:${p}`)))) next.positioned = true;
+    if (["relative", "absolute", "sticky", "fixed"].some((p) => seen.has(`:${p}`) || [...seen.keys()].some((k) => k.endsWith(`:${p}`)))) next.positioned = true;
     const hides = items.flatMap((i) => (i.kind === "atom" && i.atom.prop === "hide" && i.bp ? [i.bp] : []));
     if (hides.length) next.hiddenAt = [...(ctx.hiddenAt ?? []), ...hides];
     return next;

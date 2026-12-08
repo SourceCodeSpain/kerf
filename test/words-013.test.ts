@@ -49,7 +49,7 @@ describe("layout words", () => {
     expect(r.found).toEqual([]);
     expect(r.css).toContain(".k-size-32 {\n  width: 2rem;\n  height: 2rem;\n  flex-shrink: 0;\n}");
     expect(r.css).toContain(".k-width-quarter {\n  width: 25%;\n}");
-    expect(r.css).toContain(".k-self-start {\n  align-self: start;\n}");
+    expect(r.css).toContain(".k-self-start {\n  align-self: start;\n  margin-inline-start: 0;\n}");
     expect(r.css).toContain(".k-order-last {\n  order: 1;\n}");
     expect(one(`<span s="size 30">x</span>`).found[0]?.[2]).toBe("size 30 — not in space scale");
   });
@@ -172,5 +172,68 @@ describe("focus role", () => {
     const ok = compile({ brand: { hue: 250 }, color: { focus: "brand.700" } }, []);
     expect(ok.diagnostics).toEqual([]);
     expect(ok.css).toContain("outline: 2px solid var(--k-focus)");
+  });
+});
+
+describe("gaps found moving a whole site onto Kerf", () => {
+  test("grid items, a quote and a definition lose the browser's margins", () => {
+    const r = one(`<div s="cols 1:1"><h2>a</h2><blockquote><p>q</p></blockquote></div><dl s="fit 320"><dt>t</dt><dd>d</dd></dl><ul s="cols 1:1"><li>a</li></ul>`);
+    expect(r.found).toEqual([]);
+    expect(r.css).toContain(".k-cols-1-1 > * {\n  margin-block: 0;\n}");
+    expect(r.css).toContain(".k-fit-320 > * {\n  margin-block: 0;\n}");
+    expect(r.css).toContain(":where(blockquote) {\n  margin-inline: 0;\n}");
+    expect(r.css).toContain(":where(dd) {\n  margin-inline-start: 0;\n}");
+    // A list laid out with cols or fit loses its bullets, like one with stack.
+    expect(r.css).toMatch(/:where\(ul, ol\):where\([^)]*\.k-cols-1-1/);
+  });
+
+  test("a row that scrolls stays on one line", () => {
+    const r = one(`<div s="row 16 scroll" tabindex="0" role="region" aria-label="Work"><p>a</p><p>b</p></div>`);
+    expect(r.found).toEqual([]);
+    expect(r.css).toContain(".k-row-16:where(.k-scroll) {\n  flex-wrap: nowrap;\n}");
+  });
+
+  test("col-start, row-span and min-height", () => {
+    const r = one(`<div s="grid 12 min-height 480"><p s="span 5 col-start 8 md:row-span 2">a</p></div>`);
+    expect(r.found).toEqual([]);
+    expect(r.css).toContain("grid-column-start: 8;");
+    expect(r.css).toContain("grid-row: span 2 / span 2;");
+    expect(r.css).toContain("min-height: 30rem;");
+    expect(one(`<p s="col-start 13">a</p>`).found[0]?.[2]).toBe("col-start needs the column to start at, 1 to 12 (got 13)");
+    expect(one(`<p s="min-height 500">a</p>`).found[0]?.[2]).toBe("min-height 500 — not in width scale");
+  });
+
+  test("max with self start keeps the cap and drops the centring", () => {
+    const r = one(`<div s="stack 16"><h1 s="max 640 self start">A long headline</h1></div>`);
+    expect(r.found).toEqual([]);
+    const css = r.css;
+    expect(css.indexOf(".k-self-start {")).toBeGreaterThan(css.indexOf(".k-max-640 {"));
+  });
+
+  test("tracking and upright", () => {
+    const r = one(`<p s="uppercase tracking wider">a</p><cite s="upright">b</cite>`);
+    expect(r.found).toEqual([]);
+    expect(r.css).toContain(".k-tracking-wider {\n  letter-spacing: 0.1em;\n}");
+    expect(r.css).toContain(".k-upright {\n  font-style: normal;\n}");
+    expect(r.css.indexOf(".k-tracking-wider {")).toBeGreaterThan(r.css.indexOf(".k-uppercase {"));
+  });
+
+  test("fixed: pinned, above sticky things, and offsets need no relative parent", () => {
+    const r = one(`<div s="fixed bottom 16 end 16"><a href="/chat">Chat</a></div>`);
+    expect(r.found).toEqual([]);
+    expect(r.css).toContain(".k-fixed {\n  position: fixed;\n  z-index: 3;\n}");
+  });
+
+  test("a sticky header stays above a sticky sidebar", () => {
+    const r = one(`<header s="sticky bg-surface"><a href="/">Home</a></header><main><nav s="sticky top 96"><a href="#a">A</a></nav></main>`);
+    expect(r.css).toContain(":where(header) {\n  --k-z: 2;\n}");
+    expect(r.css).toContain("z-index: var(--k-z, 1);");
+  });
+
+  test("borders can start at a breakpoint; text and background colours can't", () => {
+    const r = one(`<div s="grid 1 md:cols 1:1"><p>a</p><p s="md:border-s-border md:pad-x 24">b</p></div>`);
+    expect(r.found).toEqual([]);
+    expect(r.css).toMatch(/@media \(min-width: [^)]+\) \{[\s\S]*\.k-md-border-s-border \{\n    border-inline-start: 2px solid var\(--k-border\);/);
+    expect(one(`<p s="md:text-muted">a</p>`).found[0]?.[2]).toMatch(/colours can't change by breakpoint/);
   });
 });

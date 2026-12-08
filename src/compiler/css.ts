@@ -9,6 +9,7 @@ import {
   PROPS,
   WEIGHTS,
   WIDTH_PERCENT,
+  TRACKING_EM,
   propsToAtoms,
   shadeVar,
   validateAtom,
@@ -19,7 +20,7 @@ import {
 } from "./system.js";
 
 /** Everything markup asked for: the CSS covers exactly this. */
-const LAYOUTS = new Set(["stack", "row", "grid"]);
+const LAYOUTS = new Set(["stack", "row", "grid", "cols", "fit"]);
 
 export interface Usage {
   /** Component name -> variants used. */
@@ -163,8 +164,18 @@ export function atomDeclarations(a: Atom, sys: System): string[] {
       return ["position: relative"];
     case "absolute":
       return ["position: absolute"];
+    case "fixed":
+      // Pinned to the screen (a cookie bar, a chat button), above sticky
+      // headers (2) and other sticky things (1).
+      return ["position: fixed", "z-index: 3"];
     case "height":
       return [`height: ${rem(a.value)}`];
+    case "min-height":
+      return [`min-height: ${rem(a.value)}`];
+    case "col-start":
+      return [`grid-column-start: ${a.value}`];
+    case "row-span":
+      return [`grid-row: span ${a.value} / span ${a.value}`];
     case "size":
       // A square that keeps its size in a row: icons, avatars, number badges.
       return [`width: ${rem(a.value)}`, `height: ${rem(a.value)}`, "flex-shrink: 0"];
@@ -176,7 +187,12 @@ export function atomDeclarations(a: Atom, sys: System): string[] {
       // As many columns as fit, none narrower than the width (or the screen, if that's narrower).
       return ["display: grid", `grid-template-columns: repeat(auto-fill, minmax(min(100%, ${rem(a.value)}), 1fr))`, "align-items: var(--k-align, stretch)"];
     case "self":
-      return [`align-self: ${a.value}`];
+      // Start or end also undoes max's centring: "max 640 self start" is a
+      // capped width against the start edge.
+      return [
+        `align-self: ${a.value}`,
+        ...(a.value === "start" ? ["margin-inline-start: 0"] : a.value === "end" ? ["margin-inline-end: 0"] : []),
+      ];
     case "order":
       return [`order: ${a.value === "first" ? -1 : 1}`];
     case "clip":
@@ -320,7 +336,9 @@ export function atomDeclarations(a: Atom, sys: System): string[] {
       // align-self: in a grid or flex row the item would otherwise stretch
       // to the row's height and have nowhere to stick.
       // z-index: it stays above what scrolls under it, positioned or not.
-      return ["position: sticky", "top: 0", "align-self: start", "z-index: 1"];
+      // A sticky <header> is 2 (see :where(header)), so a sticky sidebar
+      // scrolling away under it never paints over it.
+      return ["position: sticky", "top: 0", "align-self: start", "z-index: var(--k-z, 1)"];
     case "mono":
       return ["font-family: var(--k-font-mono)"];
     case "grow":
@@ -331,6 +349,10 @@ export function atomDeclarations(a: Atom, sys: System): string[] {
       return ["flex-shrink: 0"];
     case "italic":
       return ["font-style: italic"];
+    case "upright":
+      return ["font-style: normal"];
+    case "tracking":
+      return [`letter-spacing: ${TRACKING_EM[a.value]}`];
     case "uppercase":
       // Capitals read tighter: a little space between them helps.
       return ["text-transform: uppercase", "letter-spacing: 0.04em"];
@@ -921,6 +943,12 @@ export function buildCss(usage: Usage, sys: System): string {
     rule(":where(iframe)", ["max-width: 100%", "border: 0"]),
     // A figure's 40px side indent would squeeze its image in any layout; space comes from stack and gap.
     rule(":where(figure)", ["margin-inline: 0"]),
+    // So would a quote's and a definition's (prose indents them its own way).
+    rule(":where(blockquote)", ["margin-inline: 0"]),
+    rule(":where(dd)", ["margin-inline-start: 0"]),
+    // A sticky header stays above other sticky things (a contents list
+    // scrolling away under it).
+    rule(":where(header)", ["--k-z: 2"]),
     // A word longer than the line breaks rather than widening the page (a
     // long town name in a big heading on a narrow phone).
     rule(":where(h1, h2, h3, h4, h5, h6)", ["overflow-wrap: break-word"]),
@@ -979,9 +1007,11 @@ export function buildCss(usage: Usage, sys: System): string {
       out.push(rule(`.${atomClass(a, bp)}${focusable}`, atomDeclarations(a, sys)));
       // A stack or row owns the space between its children: default margins
       // (h1, p…) would otherwise add to the gap.
-      if (a.prop === "stack" || a.prop === "row") {
+      if (a.prop === "stack" || a.prop === "row" || a.prop === "grid" || a.prop === "cols" || a.prop === "fit" || a.prop === "center") {
         out.push(rule(`.${atomClass(a, bp)} > *`, ["margin-block: 0"]));
       }
+      // A row that scrolls sideways stays on one line: wrapping would leave nothing to scroll.
+      if (a.prop === "row") out.push(rule(`.${atomClass(a, bp)}:where(.k-scroll)`, ["flex-wrap: nowrap"]));
       // Open, the menu is a column of links, each a full-width tap target.
       if (a.prop === "menu" && !bp) {
         out.push(rule(".k-menu:popover-open", ["display: flex", "flex-direction: column"]));

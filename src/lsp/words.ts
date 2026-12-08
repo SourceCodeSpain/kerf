@@ -85,7 +85,7 @@ function valuesFor(prop: string, sys: System): string[] | undefined {
   if (prop === "delay") return ["100", "200", "300", "500"];
   if (prop === "cols") return ["1:1", "2:1", "1:2", "3:2", "2:3", "1:auto", "auto:1"];
   if (prop === "font") return Object.keys(sys.fonts);
-  if (prop === "max" || prop === "height") return sys.widths.map(String);
+  if (prop === "max" || prop === "height" || prop === "min-height") return sys.widths.map(String);
   if ((GRID_PROPS as readonly string[]).includes(prop)) return Array.from({ length: MAX_COLUMNS }, (_, i) => String(i + 1));
   if (prop === "shadow") return SHADOWS.map(String);
   if (isKeywordProp(prop)) return [...KEYWORD_PROPS[prop]];
@@ -176,6 +176,8 @@ const FLAG_DETAIL: Record<string, string> = {
   lift: "rises on hover and focus, with a deeper shadow",
   reveal: "arrives as it scrolls into view",
   "until-target": "shown only when the URL's #fragment names it",
+  fixed: "pinned to the screen (top, bottom, start, end)",
+  upright: "not italic",
 };
 
 const PROP_DETAIL: Record<string, string> = {
@@ -197,7 +199,7 @@ const PROP_DETAIL: Record<string, string> = {
   row: "children in a row that wraps",
   grid: "equal columns",
   span: "across columns",
-  max: "at most this wide, centred",
+  max: "at most this wide, centred (self start: against the start edge)",
   shadow: "a shadow: 1, 2 or 3",
   clamp: "at most this many lines, cut off with …",
   "text-align": "text alignment: start, center, end",
@@ -214,11 +216,15 @@ const PROP_DETAIL: Record<string, string> = {
   order: "first or last in its layout",
   enter: "arrives when the page loads: rise, fade or draw",
   width: "a share of the parent's width",
+  "min-height": "at least this tall, from the width scale",
+  "col-start": "the grid column it starts at",
+  "row-span": "across grid rows",
+  tracking: "space between letters: tight, normal, wide, wider",
 };
 
-/** Words allowed after a breakpoint prefix: layout, spacing and type; not colours, components, prose or menu. */
+/** Words allowed after a breakpoint prefix: layout, spacing, type and borders; not text or background colours, components, prose or menu. */
 const atBreakpoint = (c: Completion) =>
-  c.kind !== "colour" && c.kind !== "component" && c.kind !== "prefix" && c.label !== "prose" && c.label !== "menu" && c.label !== "tabs" &&
+  (c.kind !== "colour" || c.label.startsWith("border")) && c.kind !== "component" && c.kind !== "prefix" && c.label !== "prose" && c.label !== "menu" && c.label !== "tabs" &&
   !(NO_BREAKPOINT as readonly string[]).includes(c.label);
 /** Words allowed after hover: colours, round and shadow. */
 const onHover = (c: Completion) => c.kind === "colour" || c.label === "round" || c.label === "shadow";
@@ -310,7 +316,7 @@ export function completionsAt(value: string, cursor: number, sys: System): { ite
 
 function valueDetail(prop: string, v: string): string | undefined {
   if ((SPACE_PROPS as readonly string[]).includes(prop)) return `${Number(v) / 16}rem (${v}px)`;
-  if (prop === "max" || prop === "height") return `${v}px`;
+  if (prop === "max" || prop === "height" || prop === "min-height") return `${v}px`;
   if (prop === "grid") return `${v} column${v === "1" ? "" : "s"}`;
   if (prop === "align" && (ALIGN as readonly string[]).includes(v)) return `align-items: ${v === "start" || v === "end" ? `flex-${v}` : v}`;
   if (prop === "justify" && (JUSTIFY as readonly string[]).includes(v)) return `justify-content: ${v === "between" ? "space-between" : v}`;

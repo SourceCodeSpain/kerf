@@ -48,6 +48,8 @@ const isNumber = (t: string) => /^-?\d+(\.\d+)?$/.test(t);
 
 /** Colours stay the same at every width, so contrast is checked once per element. */
 const isColourProp = (p: Prop) => (COLOUR_PROPS as readonly string[]).includes(p);
+/** Borders aren't text: one can appear from a breakpoint (a divider between columns once they sit side by side). */
+const isBorderProp = (p: Prop) => p.startsWith("border");
 
 /** Every word that can start an item, for typo suggestions. */
 function vocabulary(sys: System, component?: string): string[] {
@@ -191,7 +193,7 @@ export function parseS(value: string, sys: System): Parsed {
         problems.push({ message: `${where}menu — a menu can't change by breakpoint; give it a layout there instead`, suggestion: `menu ${bp}:row 24` });
         return;
       }
-      if (bp && isColourProp(prop)) {
+      if (bp && isColourProp(prop) && !isBorderProp(prop)) {
         problems.push({
           message: `${where}${tokens[i]!.slice(colon + 1)} — colours can't change by breakpoint (contrast is checked once per element)`,
         });
@@ -414,7 +416,7 @@ export function parseClasses(value: string, sys: System, { partial = false } = {
       unknown();
     } else if (isProblem(r)) {
       problems.push({ ...r, message: `class "${cls}": ${r.message}` });
-    } else if (responsive !== undefined && isColourProp(r.prop)) {
+    } else if (responsive !== undefined && isColourProp(r.prop) && !isBorderProp(r.prop)) {
       problems.push({ message: `class "${cls}": colours can't change by breakpoint (contrast is checked once per element)` });
     } else {
       items.push(responsive !== undefined ? { kind: "atom", atom: r, bp } : { kind: "atom", atom: r });

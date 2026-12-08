@@ -50,13 +50,15 @@ export const FLAGS = [
   "relative", "absolute", "wrap",
   // 0.13: overflow, text, motion and the URL's #target.
   "clip", "scroll-y", "nowrap", "tabular", "strike", "lift", "reveal", "until-target",
+  "fixed", "upright",
 ] as const;
 export type Flag = (typeof FLAGS)[number];
 export const isFlag = (p: string): p is Flag => (FLAGS as readonly string[]).includes(p);
 
 /** Grid columns (`grid 3`) and spans (`span 2`) go from 1 to this. */
 export const MAX_COLUMNS = 12;
-export const GRID_PROPS = ["grid", "span"] as const;
+/** `col-start 3`: the column a grid item starts at; `row-span 2`: rows it covers. */
+export const GRID_PROPS = ["grid", "span", "col-start", "row-span"] as const;
 export type GridProp = (typeof GRID_PROPS)[number];
 
 /** `clamp 3`: at most this many lines, then an ellipsis. */
@@ -66,7 +68,7 @@ export const MAX_CLAMP = 10;
 export const SHADOWS = [1, 2, 3] as const;
 
 /** Props that take a number: spacing, widths (`max 1024`), heights (`height 480`), grid columns and shadows. */
-export const NUMBER_PROPS = [...SPACE_PROPS, "max", "height", ...GRID_PROPS, "clamp", "shadow", "size", "fit", "delay"] as const;
+export const NUMBER_PROPS = [...SPACE_PROPS, "max", "height", "min-height", ...GRID_PROPS, "clamp", "shadow", "size", "fit", "delay"] as const;
 /** `delay 300`: milliseconds before `enter` starts, in steps of this, up to MAX_DELAY. */
 export const DELAY_STEP = 50;
 export const MAX_DELAY = 3000;
@@ -93,11 +95,14 @@ export const ORDER = ["first", "last"] as const;
 /** How an element arrives when the page loads: slides up, fades in, or (an SVG line) draws itself. */
 export const ENTER = ["rise", "fade", "draw"] as const;
 /** A share of the parent's width. */
+/** Space between letters: tighter for big headings, wider for small capitals. */
+export const TRACKING = ["tight", "normal", "wide", "wider"] as const;
+export const TRACKING_EM: Record<(typeof TRACKING)[number], string> = { tight: "-0.02em", normal: "0", wide: "0.06em", wider: "0.1em" };
 export const WIDTH = ["quarter", "third", "half", "two-thirds", "three-quarters", "full"] as const;
 export const WIDTH_PERCENT: Record<(typeof WIDTH)[number], string> = {
   quarter: "25%", third: "33.3333%", half: "50%", "two-thirds": "66.6667%", "three-quarters": "75%", full: "100%",
 };
-export const KEYWORD_PROPS = { align: ALIGN, justify: JUSTIFY, "text-align": TEXT_ALIGN, self: SELF, order: ORDER, enter: ENTER, width: WIDTH } as const;
+export const KEYWORD_PROPS = { align: ALIGN, justify: JUSTIFY, "text-align": TEXT_ALIGN, self: SELF, order: ORDER, enter: ENTER, width: WIDTH, tracking: TRACKING } as const;
 export type KeywordProp = keyof typeof KEYWORD_PROPS;
 export const isKeywordProp = (p: string): p is KeywordProp => has(KEYWORD_PROPS, p);
 
@@ -152,11 +157,12 @@ export type ColourProp = (typeof COLOUR_PROPS)[number];
 /** One utility: a property and a validated value. Order of PROPS is CSS output order. */
 export type Atom =
   | { prop: Flag; value: true }
-  | { prop: SpaceProp | GridProp | "max" | "height" | "size" | "fit" | "delay"; value: number }
+  | { prop: SpaceProp | GridProp | "max" | "height" | "min-height" | "size" | "fit" | "delay"; value: number }
   | { prop: "self"; value: (typeof SELF)[number] }
   | { prop: "order"; value: (typeof ORDER)[number] }
   | { prop: "enter"; value: (typeof ENTER)[number] }
   | { prop: "width"; value: (typeof WIDTH)[number] }
+  | { prop: "tracking"; value: (typeof TRACKING)[number] }
   | { prop: "cols"; value: string }
   | { prop: "font"; value: string }
   | { prop: "align"; value: Align }
@@ -186,8 +192,10 @@ export const PROPS: readonly Prop[] = [
   "sticky",
   "relative",
   "absolute",
+  "fixed",
   "max",
   "height",
+  "min-height",
   "width",
   "size",
   ...SPACE_PROPS,
@@ -207,7 +215,9 @@ export const PROPS: readonly Prop[] = [
   "font",
   "mono",
   "italic",
+  "upright",
   "uppercase",
+  "tracking",
   "text-align",
   "truncate",
   "clamp",
@@ -412,7 +422,7 @@ export function validateAtom(prop: Prop, value: unknown, sys: System): Atom | Pr
     return { message: `${prop} takes no value (got ${JSON.stringify(value)})` };
   }
   // Heights use the width scale too: one set of sizes for boxes either way.
-  if (prop === "max" || prop === "height") {
+  if (prop === "max" || prop === "height" || prop === "min-height") {
     const n = typeof value === "number" ? value : Number(value);
     if (value === undefined || value === "" || !Number.isFinite(n)) {
       return { message: `${prop} needs a value from the width scale (${sys.widths.join(", ")})` };
@@ -479,8 +489,8 @@ export function validateAtom(prop: Prop, value: unknown, sys: System): Atom | Pr
   if ((GRID_PROPS as readonly string[]).includes(prop)) {
     const n = typeof value === "number" ? value : Number(value);
     if (value === undefined || value === "" || !Number.isInteger(n) || n < 1 || n > MAX_COLUMNS) {
-      const what = prop === "grid" ? "columns" : "columns to span";
-      return { message: `${prop} needs a number of ${what}, 1 to ${MAX_COLUMNS}${value === undefined ? "" : ` (got ${value})`}` };
+      const what = prop === "grid" ? "columns" : prop === "span" ? "columns to span" : prop === "col-start" ? "the column to start at" : "rows to span";
+      return { message: `${prop} needs ${prop === "col-start" ? "" : "a number of "}${what}, 1 to ${MAX_COLUMNS}${value === undefined ? "" : ` (got ${value})`}` };
     }
     return { prop: prop as GridProp, value: n };
   }
