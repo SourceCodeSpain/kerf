@@ -83,6 +83,7 @@ function valuesFor(prop: string, sys: System): string[] | undefined {
   if ((SPACE_PROPS as readonly string[]).includes(prop) || prop === "size") return sys.space.map(String);
   if (prop === "fit") return sys.widths.map(String);
   if (prop === "delay") return ["100", "200", "300", "500"];
+  if (prop === "duration") return ["600", "1200", "1600", "2000"];
   if (prop === "cols") return ["1:1", "2:1", "1:2", "3:2", "2:3", "1:auto", "auto:1"];
   if (prop === "font") return Object.keys(sys.fonts);
   if (prop === "max" || prop === "height" || prop === "min-height") return sys.widths.map(String);
@@ -216,6 +217,7 @@ const PROP_DETAIL: Record<string, string> = {
   size: "width and height, from the space scale",
   fit: "as many columns as fit, each at least this wide",
   delay: "milliseconds before enter starts",
+  duration: "milliseconds enter or reveal plays for",
   cols: "grid columns: shares, auto or widths (cols 3:2)",
   font: "one of your fonts (fonts in the config)",
   self: "this child's own alignment across the layout",

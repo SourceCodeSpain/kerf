@@ -68,14 +68,17 @@ export const MAX_CLAMP = 10;
 export const SHADOWS = [1, 2, 3] as const;
 
 /** Props that take a number: spacing, widths (`max 1024`), heights (`height 480`), grid columns and shadows. */
-export const NUMBER_PROPS = [...SPACE_PROPS, "max", "height", "min-height", ...GRID_PROPS, "clamp", "shadow", "size", "fit", "delay"] as const;
+export const NUMBER_PROPS = [...SPACE_PROPS, "max", "height", "min-height", ...GRID_PROPS, "clamp", "shadow", "size", "fit", "delay", "duration"] as const;
 /** `delay 300`: milliseconds before `enter` starts, in steps of this, up to MAX_DELAY. */
 /** `enter words`: words after this many rise with the last one. */
 export const MAX_WORDS = 24;
 export const DELAY_STEP = 50;
 export const MAX_DELAY = 3000;
+/** `duration 1600`: how long enter or reveal plays, in milliseconds, steps of DELAY_STEP. */
+export const MIN_DURATION = 200;
+export const MAX_DURATION = 3000;
 /** Motion and #target words: one look at every width, so no breakpoint prefix. */
-export const NO_BREAKPOINT = ["enter", "delay", "reveal", "reveal-open", "reveal-line", "parallax", "lift", "until-target", "drift"] as const;
+export const NO_BREAKPOINT = ["enter", "delay", "duration", "reveal", "reveal-open", "reveal-line", "parallax", "lift", "until-target", "drift"] as const;
 export type NumberProp = (typeof NUMBER_PROPS)[number];
 
 /** Words that set display: on a menu they only belong at a breakpoint. */
@@ -159,7 +162,7 @@ export type ColourProp = (typeof COLOUR_PROPS)[number];
 /** One utility: a property and a validated value. Order of PROPS is CSS output order. */
 export type Atom =
   | { prop: Flag; value: true }
-  | { prop: SpaceProp | GridProp | "max" | "height" | "min-height" | "size" | "fit" | "delay"; value: number }
+  | { prop: SpaceProp | GridProp | "max" | "height" | "min-height" | "size" | "fit" | "delay" | "duration"; value: number }
   | { prop: "self"; value: (typeof SELF)[number] }
   | { prop: "order"; value: (typeof ORDER)[number] }
   | { prop: "enter"; value: (typeof ENTER)[number] }
@@ -244,6 +247,7 @@ export const PROPS: readonly Prop[] = [
   "lift",
   "enter",
   "delay",
+  "duration",
   "reveal",
   "reveal-open",
   "reveal-line",
@@ -460,6 +464,16 @@ export function validateAtom(prop: Prop, value: unknown, sys: System): Atom | Pr
       return {
         message: `delay needs milliseconds, 0 to ${MAX_DELAY} in steps of ${DELAY_STEP}${value === undefined ? "" : ` (got ${value})`}`,
         suggestion: Number.isFinite(n) ? `delay ${Math.min(MAX_DELAY, Math.max(0, Math.round(n / DELAY_STEP) * DELAY_STEP))}` : "delay 200",
+      };
+    }
+    return { prop, value: n };
+  }
+  if (prop === "duration") {
+    const n = typeof value === "number" ? value : Number(value);
+    if (value === undefined || value === "" || !Number.isInteger(n) || n < MIN_DURATION || n > MAX_DURATION || n % DELAY_STEP) {
+      return {
+        message: `duration needs milliseconds, ${MIN_DURATION} to ${MAX_DURATION} in steps of ${DELAY_STEP}${value === undefined ? "" : ` (got ${value})`}`,
+        suggestion: Number.isFinite(n) ? `duration ${Math.min(MAX_DURATION, Math.max(MIN_DURATION, Math.round(n / DELAY_STEP) * DELAY_STEP))}` : "duration 1200",
       };
     }
     return { prop, value: n };

@@ -227,6 +227,8 @@ export function atomDeclarations(a: Atom, sys: System): string[] {
       return [];
     case "delay":
       return [`--k-delay: ${a.value}ms`];
+    case "duration":
+      return [`--k-duration: ${a.value}ms`];
     case "wrap":
       // Long lines wrap at spaces, and a long word or URL breaks rather
       // than widening the page.
@@ -864,16 +866,16 @@ function motionRules(usage: Usage): string[] {
   const ease = "cubic-bezier(0.2, 0.7, 0.2, 1)";
   if (used("k-enter-rise")) {
     out.push("@keyframes k-rise {\n  from { opacity: 0; translate: 0 1.5rem; }\n}");
-    moving.push(rule(".k-enter-rise", [`animation: k-rise 0.9s ${ease} var(--k-delay, 0s) both`]));
+    moving.push(rule(".k-enter-rise", [`animation: k-rise var(--k-duration, 0.9s) ${ease} var(--k-delay, 0s) both`]));
   }
   if (used("k-enter-fade")) {
     out.push("@keyframes k-fade {\n  from { opacity: 0; }\n}");
-    moving.push(rule(".k-enter-fade", ["animation: k-fade 0.6s ease var(--k-delay, 0s) both"]));
+    moving.push(rule(".k-enter-fade", ["animation: k-fade var(--k-duration, 0.6s) ease var(--k-delay, 0s) both"]));
   }
   if (used("k-enter-open")) {
     // A picture opens from the top down, settling from a little larger.
     out.push("@keyframes k-open {\n  from { clip-path: inset(0 0 100% 0); scale: 1.06; }\n}");
-    moving.push(rule(".k-enter-open", [`animation: k-open 1.2s ${ease} var(--k-delay, 0s) both`]));
+    moving.push(rule(".k-enter-open", [`animation: k-open var(--k-duration, 1.2s) ${ease} var(--k-delay, 0s) both`]));
   }
   if (used("k-enter-words")) {
     // Kerf wraps each word in two spans when it compiles the page (html.ts):
@@ -883,7 +885,7 @@ function motionRules(usage: Usage): string[] {
     moving.push(rule(".k-word", ["display: inline-block", "clip-path: inset(-1em -1em -0.15em -1em)"]));
     moving.push(rule(".k-word > span", [
       "display: inline-block",
-      `animation: k-word 0.95s ${ease} both`,
+      `animation: k-word var(--k-duration, 0.95s) ${ease} both`,
       "animation-delay: calc(var(--k-delay, 0s) + var(--k-wi, 0) * 45ms)",
     ]));
     for (let i = 1; i < MAX_WORDS; i++) out.push(rule(`.k-w${i}`, [`--k-wi: ${i}`]));
@@ -891,14 +893,14 @@ function motionRules(usage: Usage): string[] {
   if (used("k-reveal-open")) {
     // A picture opens from its bottom edge up as it scrolls into view.
     out.push("@keyframes k-reveal-open {\n  from { clip-path: inset(100% 0 0 0); }\n}");
-    moving.push(...revealRules("k-reveal-open", "1.2s", ease, "entry 0% cover 40%"));
+    moving.push(...revealRules("k-reveal-open", "var(--k-duration, 1.2s)", ease, "entry 0% cover 40%"));
   }
   if (used("k-reveal-line")) {
     // A row under a rule: it wipes in from the start edge, so the rule draws
     // across, and what's in it rises in a moment later.
     out.push("@keyframes k-reveal-line {\n  from { clip-path: inset(-1em 100% -1em -1em); }\n  to { clip-path: inset(-1em -1em -1em -1em); }\n}");
     if (!used("k-reveal")) out.push("@keyframes k-reveal {\n  from { opacity: 0; translate: 0 1.5rem; }\n}");
-    moving.push(...revealRules("k-reveal-line", "1.1s", ease, "entry 0% entry 80%"));
+    moving.push(...revealRules("k-reveal-line", "var(--k-duration, 1.1s)", ease, "entry 0% entry 80%"));
     moving.push(...revealRules("k-reveal-line > *", "0.7s", ease, "entry 30% entry 100%", "k-reveal", "calc(var(--k-delay, 0s) + 0.35s)", false));
   }
   if (used("k-parallax")) {
@@ -930,11 +932,11 @@ function motionRules(usage: Usage): string[] {
   if (used("k-enter-draw")) {
     // An SVG line with pathLength="1": the dash is the whole line, and it slides in.
     out.push("@keyframes k-draw {\n  from { stroke-dashoffset: 1; }\n  to { stroke-dashoffset: 0; }\n}");
-    moving.push(rule(".k-enter-draw", ["stroke-dasharray: 1", "animation: k-draw 2s cubic-bezier(0.55, 0, 0.25, 1) var(--k-delay, 0s) both"]));
+    moving.push(rule(".k-enter-draw", ["stroke-dasharray: 1", "animation: k-draw var(--k-duration, 2s) cubic-bezier(0.55, 0, 0.25, 1) var(--k-delay, 0s) both"]));
   }
   if (used("k-reveal")) {
     out.push("@keyframes k-reveal {\n  from { opacity: 0; translate: 0 1.5rem; }\n}");
-    moving.push(...revealRules("k-reveal", "0.9s", ease, "entry 0% entry 60%"));
+    moving.push(...revealRules("k-reveal", "var(--k-duration, 0.9s)", ease, "entry 0% entry 60%"));
     // Shapes and text inside an SVG have no box of their own to watch, so the
     // SVG watches the page for them: its letters can rise in turn.
     const triggered = "animation-trigger: --k-in play-forwards";

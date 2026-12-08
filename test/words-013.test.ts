@@ -90,7 +90,7 @@ describe("motion", () => {
     expect(r.css).toContain("@keyframes k-rise");
     expect(r.css).toContain(".k-delay-150 {\n  --k-delay: 150ms;\n}");
     const moving = r.css.slice(r.css.indexOf("@media (prefers-reduced-motion: no-preference) {\n  .k-enter"));
-    expect(moving).toContain("animation: k-rise 0.9s");
+    expect(moving).toContain("animation: k-rise var(--k-duration, 0.9s)");
     expect(moving).toContain("animation-timeline: view()");
     expect(moving).toContain("translate: 0 -4px");
     // It fades in as it rises, as entrances usually do.
@@ -267,7 +267,7 @@ describe("open and drift", () => {
     const r = one(`<img src="a.jpg" alt="Calpe" width="4" height="3" s="enter open delay 300"><div s="scroll" tabindex="0" role="region" aria-label="Work"><div s="row 16 drift"><img src="b.jpg" alt="B" width="4" height="3"><img src="b.jpg" alt="" aria-hidden="true" width="4" height="3"></div></div>`);
     expect(r.found).toEqual([]);
     const motion = r.css.slice(r.css.indexOf("@media (prefers-reduced-motion: no-preference)"));
-    expect(motion).toContain("animation: k-open 1.2s");
+    expect(motion).toContain("animation: k-open var(--k-duration, 1.2s)");
     expect(motion).toContain("animation: k-drift 80s linear infinite");
     expect(motion).toContain(".k-scroll:has(> .k-drift) {\n    overflow-x: hidden;");
     expect(r.css).toContain("@keyframes k-drift {\n  to { translate: -50% 0; }\n}");
@@ -341,5 +341,22 @@ describe("reveal inside an SVG", () => {
     expect(css).toContain(":where(svg:has(.k-reveal)) { trigger-scope: --k-in; timeline-trigger: --k-in view() entry 15% exit 100%; }");
     expect(css).toContain("svg .k-reveal { trigger-scope: none; timeline-trigger: none; }");
     expect(css).toContain("svg .k-reveal { animation-timeline: --k-svg; }");
+  });
+});
+
+describe("duration", () => {
+  test("sets how long enter and reveal play", () => {
+    const r = one(`<h2 s="reveal delay 300 duration 1600">A</h2>`);
+    expect(r.css).toContain("--k-duration: 1600ms;");
+    expect(r.css).toContain("animation-duration: var(--k-duration, 0.9s);");
+    expect(r.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  });
+  test("takes milliseconds in steps of 50, 200 to 3000", () => {
+    const r = one(`<h2 s="reveal duration 125">A</h2>`);
+    expect(r.diagnostics.some((d) => d.message.includes("duration needs milliseconds"))).toBe(true);
+  });
+  test("can't change by breakpoint", () => {
+    const r = one(`<h2 s="reveal md:duration 1200">A</h2>`);
+    expect(r.diagnostics.length).toBeGreaterThan(0);
   });
 });
