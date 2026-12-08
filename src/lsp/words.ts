@@ -250,7 +250,7 @@ function words(sys: System): Completion[] {
   for (const r of roles) colour(`fill-${r}`, r, "SVG fill");
   for (const r of roles) colour(`stroke-${r}`, r, "SVG stroke");
   for (const side of COLOUR_PROPS.filter((p) => p.startsWith("border"))) {
-    for (const r of roles) colour(`${side}-${r}`, r, side === "border" ? "1px border" : `1px border, ${side === "border-t" ? "top" : "bottom"}`);
+    for (const r of roles) colour(`${side}-${r}`, r, side === "border" ? "1px border" : side === "border-s" ? "2px rule, start side" : `1px border, ${side === "border-t" ? "top" : "bottom"}`);
   }
   for (const b of sys.breakpoints) out.push({ label: `${b.name}:`, kind: "prefix", detail: `from ${b.px}px up`, again: true, rank: 5 });
   out.push({ label: "hover:", kind: "prefix", detail: "on hover and keyboard focus", again: true, rank: 5 });

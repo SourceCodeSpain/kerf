@@ -313,6 +313,9 @@ export function atomDeclarations(a: Atom, sys: System): string[] {
       return [`border-top: 1px solid ${role(a.value)}`];
     case "border-b":
       return [`border-bottom: 1px solid ${role(a.value)}`];
+    case "border-s":
+      // The start side (left in English): a quote's or a callout's rule.
+      return [`border-inline-start: 2px solid ${role(a.value)}`];
     case "sticky":
       // align-self: in a grid or flex row the item would otherwise stretch
       // to the row's height and have nowhere to stick.
@@ -396,7 +399,7 @@ export function fontFaceRules(sys: System): string[] {
       if (f.weight !== undefined) decls.push(`font-weight: ${f.weight}`);
       if (f.stretch) decls.push(`font-stretch: ${f.stretch}`);
       // The fallback shows at once and the font swaps in when it arrives.
-      decls.push("font-display: swap");
+      decls.push(`font-display: ${f.display === "optional" ? "optional" : "swap"}`);
       if (f.unicodeRange) decls.push(`unicode-range: ${f.unicodeRange}`);
       out.push(face(decls));
     }
@@ -511,7 +514,12 @@ function componentRules(name: string, variant: string | undefined, sys: System):
           "align-items: center",
           "justify-content: center",
           "text-decoration: none",
-          "font-family: inherit",
+          // A <button>'s own font, colour, box and background are the
+          // browser's (13px, grey): start from the page's and the recipe's.
+          "font: inherit",
+          "color: inherit",
+          "background-color: transparent",
+          "border: 0",
           "cursor: pointer",
           // The tap target whatever is inside: an icon-only button has no line of text to make it tall.
           `min-height: ${rem(sys.tapTarget)}`,
@@ -826,6 +834,7 @@ function hoverDeclarations(a: Atom, sys: System): string[] {
   if (a.prop === "border") return [`border-color: ${role(a.value)}`];
   if (a.prop === "border-t") return [`border-top-color: ${role(a.value)}`];
   if (a.prop === "border-b") return [`border-bottom-color: ${role(a.value)}`];
+  if (a.prop === "border-s") return [`border-inline-start-color: ${role(a.value)}`];
   return atomDeclarations(a, sys);
 }
 

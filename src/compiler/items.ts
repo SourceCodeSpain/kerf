@@ -70,6 +70,7 @@ function vocabulary(sys: System, component?: string): string[] {
     ...roles.map((r) => `border-${r}`),
     ...roles.map((r) => `border-t-${r}`),
     ...roles.map((r) => `border-b-${r}`),
+    ...roles.map((r) => `border-s-${r}`),
     ...roles.map((r) => `fill-${r}`),
     ...roles.map((r) => `stroke-${r}`),
   ];
@@ -297,7 +298,7 @@ export function parseS(value: string, sys: System): Parsed {
       atom("fill", t.slice(5));
     } else if (t.startsWith("stroke-")) {
       atom("stroke", t.slice(7));
-    } else if (t.startsWith("border-t-") || t.startsWith("border-b-")) {
+    } else if (t.startsWith("border-t-") || t.startsWith("border-b-") || t.startsWith("border-s-")) {
       atom(t.slice(0, 8) as Prop, t.slice(9));
     } else if (t.startsWith("border-")) {
       atom("border", t.slice(7));
@@ -465,7 +466,7 @@ function closestClass(cls: string, sys: System): string | undefined {
   for (const w of Object.keys(WEIGHTS)) utilities.push(`weight-${w}`);
   names.push(...utilities.map((u) => `k-${u}`));
   for (const r of Object.keys(sys.theme.roles)) {
-    names.push(`k-fg-${r}`, `k-bg-${r}`, `k-border-${r}`, `k-border-t-${r}`, `k-border-b-${r}`, `k-fill-${r}`, `k-stroke-${r}`);
+    names.push(`k-fg-${r}`, `k-bg-${r}`, `k-border-${r}`, `k-border-t-${r}`, `k-border-b-${r}`, `k-border-s-${r}`, `k-fill-${r}`, `k-stroke-${r}`);
   }
   // Only suggest breakpoint classes for something that looks like one.
   const bp = /^k-([a-z0-9]+)-/.exec(cls)?.[1];

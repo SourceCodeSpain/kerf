@@ -81,6 +81,8 @@ export interface ComponentProps {
   "border-t"?: string;
   /** Colour role for a 1px bottom border. */
   "border-b"?: string;
+  /** Colour role for a 2px rule on the start side (left in English): quotes, callouts. */
+  "border-s"?: string;
   /** Stay in view while scrolling (position: sticky). */
   sticky?: boolean;
   /** The monospace font. */
@@ -146,6 +148,12 @@ export interface FontFile {
   stretch?: string;
   /** The characters the file covers, for subsets (CSS unicode-range). */
   unicodeRange?: string;
+  /**
+   * swap (the default): the fallback shows at once and the font swaps in.
+   * optional: the font is used only if it's ready in time, so nothing ever
+   * moves (for a preloaded font where even a resized fallback would shift).
+   */
+  display?: "swap" | "optional";
 }
 
 /**

@@ -134,7 +134,7 @@ export type Round = (typeof ROUNDS)[number];
  * `hover:` changes only these: colours, and corners. Anything that changes
  * size or position would make the page jump under the pointer.
  */
-export const HOVER_PROPS = ["fg", "bg", "border", "border-t", "border-b", "fill", "stroke", "round", "shadow"] as const;
+export const HOVER_PROPS = ["fg", "bg", "border", "border-t", "border-b", "border-s", "fill", "stroke", "round", "shadow"] as const;
 export const HOVER = "hover";
 /**
  * `current:` applies on the element marked aria-current (the page or step
@@ -146,7 +146,7 @@ export type State = (typeof STATES)[number];
 export const isState = (p: string): p is State => (STATES as readonly string[]).includes(p);
 
 /** Props that take a colour role: text, background, and borders (all sides, top, bottom). */
-export const COLOUR_PROPS = ["fg", "bg", "border", "border-t", "border-b", "fill", "stroke"] as const;
+export const COLOUR_PROPS = ["fg", "bg", "border", "border-t", "border-b", "border-s", "fill", "stroke"] as const;
 export type ColourProp = (typeof COLOUR_PROPS)[number];
 
 /** One utility: a property and a validated value. Order of PROPS is CSS output order. */
@@ -221,6 +221,7 @@ export const PROPS: readonly Prop[] = [
   "border",
   "border-t",
   "border-b",
+  "border-s",
   "fill",
   "stroke",
   "ratio",

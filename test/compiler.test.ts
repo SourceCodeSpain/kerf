@@ -406,7 +406,7 @@ describe("generated CSS", () => {
   });
 
   test("interactive components are boxes without underline; stacks own their spacing", () => {
-    expect(css).toMatch(/\.k-button \{\n {2}display: inline-flex;[\s\S]*?text-decoration: none;[\s\S]*?font-family: inherit;/);
+    expect(css).toMatch(/\.k-button \{\n {2}display: inline-flex;[\s\S]*?text-decoration: none;[\s\S]*?font: inherit;[\s\S]*?background-color: transparent;[\s\S]*?border: 0;/);
     expect(css).not.toMatch(/\.k-button--primary \{\n {2}display/);
     const { css: stack } = one(`<main s="stack 16"><h1>a</h1><p>b</p></main>`);
     expect(stack).toContain(".k-stack-16 > * {\n  margin-block: 0;\n}");

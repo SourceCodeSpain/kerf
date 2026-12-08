@@ -848,7 +848,11 @@ export function compileHtml(
       checkLinkSize(next, Math.min(side("pad-t"), side("pad-b")));
     }
 
-    const setsColour = fg || bg || props.fg || props.bg;
+    // Decoration: hidden from screen readers and holding no letters or digits
+    // (a logo's dot, a row of stars beside the count they stand for). WCAG
+    // asks nothing of its contrast (1.4.3: pure decoration).
+    const decorative = attr(el, "aria-hidden")?.value === "true" && !/[\p{L}\p{N}]/u.test(allText(el));
+    const setsColour = !decorative && (fg || bg || props.fg || props.bg);
     const ownBg = bg ?? props.bg;
     const hoverFg = onHover.get("fg")?.value as string | undefined;
     const hoverBg = onHover.get("bg")?.value as string | undefined;
@@ -1722,4 +1726,10 @@ export function mergeClassAttr(raw: string, added: string[], format: Format): st
     return `${name}={[${JSON.stringify(added.join(" "))}, ${expr}].filter(Boolean).join(" ")}`;
   }
   return `${name}="${value} ${added.join(" ")}"`;
+}
+
+/** Every bit of text inside an element, children included. */
+function allText(n: Node): string {
+  if (n.nodeName === "#text") return (n as { value?: string }).value ?? "";
+  return "childNodes" in n ? (n as { childNodes: Node[] }).childNodes.map(allText).join("") : "";
 }

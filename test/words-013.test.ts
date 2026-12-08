@@ -148,3 +148,19 @@ describe("base", () => {
     expect(one(`<h1>x</h1>`).css).toContain(":where(h1, h2, h3, h4, h5, h6) {\n  overflow-wrap: break-word;\n}");
   });
 });
+
+describe("border-s", () => {
+  test("a rule on the start side", () => {
+    const r = one(`<blockquote s="border-s-accent pad-x 16">x</blockquote>`);
+    expect(r.found).toEqual([]);
+    expect(r.css).toContain(".k-border-s-accent {\n  border-inline-start: 2px solid var(--k-accent);\n}");
+  });
+});
+
+describe("decoration", () => {
+  test("hidden symbols aren't held to text contrast; hidden words still are", () => {
+    const cfg: KerfConfig = { brand: { hue: 250 }, color: { mark: "#33a9ff" } };
+    expect(one(`<p>SourceCode<span s="mark" aria-hidden="true">.</span> <b s="mark" aria-hidden="true">★★★★★</b></p>`, cfg).found).toEqual([]);
+    expect(one(`<p><span s="mark" aria-hidden="true">New</span></p>`, cfg).found.length).toBe(1);
+  });
+});
