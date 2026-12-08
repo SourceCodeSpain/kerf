@@ -128,6 +128,18 @@ describe("components", () => {
     expect(r.css).toContain(".k-weight-bold {");
   });
 
+  test("Astro: markup inside {expressions} compiles, nested any depth; the code stays code", () => {
+    const src = `---\nconst jobs = [];\n---\n<ol s="stack 0">\n  {jobs.map((j, i) => (\n    <li s="pad 8">\n      <a href={j.href} class="job" s="row 16">{i > 0 && <b s="pad 12">{j.n}</b>}</a>\n    </li>\n  ))}\n  {/* <li s="pad 13"> */}\n  {show && "<p s='pad 13'>"}\n</ol>`;
+    const r = one("index.astro", src);
+    expect(r.messages).toEqual([]);
+    expect(r.html).toContain(`<li class="k-pad-8">`);
+    expect(r.html).toContain(`<a href={j.href} class="job k-row-16">`);
+    expect(r.html).toContain(`<b class="k-pad-12">{j.n}</b>`);
+    expect(r.html).toContain(`{/* <li s="pad 13"> */}`);
+    expect(r.html).toContain(`{show && "<p s='pad 13'>"}`);
+    expect(r.css).not.toContain(".k-pad-13");
+  });
+
   const app = `import { useState } from "react";
 const re = /<a s="pad 13">/g;
 export function List({ items, open }: Props) {

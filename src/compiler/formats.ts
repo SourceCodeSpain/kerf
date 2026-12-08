@@ -159,8 +159,12 @@ class Masker {
     return out;
   }
 
-  /** Mask balanced {…} outside script/style (Svelte, Astro markup). */
-  braces(from = 0) {
+  /**
+   * Mask balanced {…} outside script/style (Svelte, Astro markup). With
+   * `keepJsx` (Astro), markup inside an expression, as in
+   * {items.map((i) => <li s="…">{i}</li>)}, stays visible so its s= compiles.
+   */
+  braces(from = 0, keepJsx = false) {
     const raw = this.rawTextRanges();
     for (let i = from; i < this.src.length; i++) {
       const skip = raw.find(([s, e]) => i >= s && i < e);
@@ -172,8 +176,14 @@ class Masker {
         // Block tags ({/if}, {:else}) aren't expressions: "/" would read as a regex.
         const simple = this.src[i + 1] === "/" || this.src[i + 1] === ":";
         const close = this.src.indexOf("}", i);
-        const end = simple ? (close === -1 ? this.src.length : close + 1) : skipJs(this.src, i + 1, "}");
-        this.add(i, end);
+        const nested: Array<[number, number]> = [];
+        const end = simple
+          ? close === -1
+            ? this.src.length
+            : close + 1
+          : skipJs(this.src, i + 1, "}", keepJsx ? (s, e) => nested.push([s, e]) : undefined);
+        if (nested.length) maskKeepingJsx(this, [[i, end]], nested);
+        else this.add(i, end);
         i = end - 1;
       }
     }
@@ -350,6 +360,42 @@ function skipJsxElement(
 }
 
 /**
+ * Mask the expressions, leaving visible the JSX elements nested in them, and
+ * mask the expressions inside those elements in turn, to any depth.
+ */
+function maskKeepingJsx(m: Masker, exprs: Array<[number, number]>, nested: Array<[number, number]>) {
+  const expressions = [...exprs];
+  const keep = [...nested];
+  const queue = [...nested];
+  const seen = new Set<number>();
+  while (queue.length) {
+    const [s] = queue.shift()!;
+    if (seen.has(s)) continue;
+    seen.add(s);
+    skipJsxElement(
+      m.src,
+      s,
+      (a, b) => {
+        keep.push([a, b]);
+        queue.push([a, b]);
+      },
+      (a, b) => expressions.push([a, b]),
+    );
+  }
+  keep.sort((a, b) => a[0] - b[0]);
+  for (const [s, e] of expressions) {
+    let from = s;
+    for (const [ks, ke] of keep) {
+      if (ks >= s && ke <= e && ks >= from) {
+        m.add(from, ks);
+        from = ke;
+      }
+    }
+    m.add(from, e);
+  }
+}
+
+/**
  * JSX/TSX: mask all JavaScript, keep JSX markup visible, and mask the
  * {expressions} inside it, except JSX nested in child expressions
  * ({items.map(i => <li s="…">)}), which stays visible.
@@ -470,9 +516,9 @@ export function maskTemplate(source: string, format: Format): Masked {
         const close = source.indexOf("\n---", fm[0].length - 1);
         const end = close === -1 ? source.length : close + 4;
         m.add(0, end);
-        m.braces(end);
+        m.braces(end, true);
       } else {
-        m.braces();
+        m.braces(0, true);
       }
       break;
     }
