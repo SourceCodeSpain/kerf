@@ -273,3 +273,13 @@ describe("open and drift", () => {
     expect(one(`<div s="md:drift">x</div>`).found[0]?.[2]).toMatch(/can't change by breakpoint/);
   });
 });
+
+describe("reveal survives a minifier", () => {
+  test("is written in longhands, never the animation shorthand", () => {
+    const r = one(`<p s="reveal">a</p>`);
+    const rule = r.css.slice(r.css.indexOf(".k-reveal {"), r.css.indexOf("}", r.css.indexOf(".k-reveal {")));
+    expect(rule).toContain("animation-name: k-reveal;");
+    expect(rule).toContain("animation-timeline: view();");
+    expect(rule).not.toMatch(/animation: /);
+  });
+});

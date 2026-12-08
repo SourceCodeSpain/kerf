@@ -851,7 +851,15 @@ function motionRules(usage: Usage): string[] {
     // Browsers without scroll-driven animations show it as it is.
     out.push("@keyframes k-reveal {\n  from { opacity: 0; translate: 0 1.5rem; }\n}");
     moving.push(
-      `@supports (animation-timeline: view()) {\n${rule(".k-reveal", ["animation: k-reveal linear both", "animation-timeline: view()", "animation-range: entry 0% entry 60%"]).replace(/^(?=.)/gm, "  ")}\n}`,
+      `@supports (animation-timeline: view()) {\n${rule(".k-reveal", [
+        // Longhands, and no duration: a minifier can't fold them into the
+        // animation shorthand, where view() isn't allowed and would drop the rule.
+        "animation-name: k-reveal",
+        "animation-timing-function: linear",
+        "animation-fill-mode: both",
+        "animation-timeline: view()",
+        "animation-range: entry 0% entry 60%",
+      ]).replace(/^(?=.)/gm, "  ")}\n}`,
     );
   }
   if (used("k-lift")) {
