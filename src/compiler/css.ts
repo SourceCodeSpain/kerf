@@ -197,7 +197,9 @@ export function atomDeclarations(a: Atom, sys: System): string[] {
     case "order":
       return [`order: ${a.value === "first" ? -1 : 1}`];
     case "clip":
-      return ["overflow: hidden"];
+      // clip, not hidden: a hidden box is a scroll box, and a parallax or
+      // reveal inside it would follow that box instead of the page.
+      return ["overflow: clip"];
     case "scroll-y":
       return ["overflow-x: hidden", "overflow-y: auto"];
     case "nowrap":
@@ -933,6 +935,19 @@ function motionRules(usage: Usage): string[] {
   if (used("k-reveal")) {
     out.push("@keyframes k-reveal {\n  from { opacity: 0; translate: 0 1.5rem; }\n}");
     moving.push(...revealRules("k-reveal", "0.9s", ease, "entry 0% entry 60%"));
+    // Shapes and text inside an SVG have no box of their own to watch, so the
+    // SVG watches the page for them: its letters can rise in turn.
+    const triggered = "animation-trigger: --k-in play-forwards";
+    moving.push(
+      `@supports (${triggered}) {\n${[
+        rule(":where(svg:has(.k-reveal))", ["trigger-scope: --k-in", "timeline-trigger: --k-in view() entry 15% exit 100%"]),
+        rule("svg .k-reveal", ["trigger-scope: none", "timeline-trigger: none"]),
+      ].join("\n").replace(/^(?=.)/gm, "  ")}\n}`,
+      `@supports (animation-timeline: view()) and (not (${triggered})) {\n${[
+        rule(":where(svg:has(.k-reveal))", ["view-timeline: --k-svg"]),
+        rule("svg .k-reveal", ["animation-timeline: --k-svg"]),
+      ].join("\n").replace(/^(?=.)/gm, "  ")}\n}`,
+    );
   }
   if (used("k-lift")) {
     out.push(rule(".k-lift", [`transition: translate 0.3s ${ease}, box-shadow 0.3s`]));

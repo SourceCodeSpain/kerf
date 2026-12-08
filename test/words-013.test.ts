@@ -57,7 +57,7 @@ describe("layout words", () => {
   test("clip, scroll-y, nowrap, tabular, strike", () => {
     const r = one(`<div s="clip"><div s="scroll-y height 480"><b s="nowrap tabular">1</b><s s="strike">2</s></div></div>`);
     expect(r.found).toEqual([]);
-    expect(r.css).toContain(".k-clip {\n  overflow: hidden;\n}");
+    expect(r.css).toContain(".k-clip {\n  overflow: clip;\n}");
     expect(r.css).toContain(".k-scroll-y {\n  overflow-x: hidden;\n  overflow-y: auto;\n}");
     expect(r.css).toContain(".k-tabular {\n  font-variant-numeric: tabular-nums;\n}");
     expect(r.css).toContain(".k-strike {\n  text-decoration-line: line-through;\n}");
@@ -330,5 +330,15 @@ describe("reveal line, parallax, and two motions on one element", () => {
   });
   test("two motions on one element: a warning", () => {
     expect(one(`<img src="a.jpg" alt="A" width="4" height="3" s="reveal open parallax">`).found.map((f) => f[2])).toEqual(["reveal open and parallax on one element: only one of them plays"]);
+  });
+});
+
+describe("reveal inside an SVG", () => {
+  test("lets the SVG watch the page for its letters", () => {
+    const r = one(`<svg viewBox="0 0 100 20" role="presentation" s="clip"><text x="0" y="18" s="reveal">A</text><text x="20" y="18" s="reveal delay 50">B</text></svg>`);
+    const css = r.css.replace(/\s+/g, " ");
+    expect(css).toContain(":where(svg:has(.k-reveal)) { trigger-scope: --k-in; timeline-trigger: --k-in view() entry 15% exit 100%; }");
+    expect(css).toContain("svg .k-reveal { trigger-scope: none; timeline-trigger: none; }");
+    expect(css).toContain("svg .k-reveal { animation-timeline: --k-svg; }");
   });
 });
