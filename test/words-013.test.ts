@@ -309,7 +309,10 @@ describe("enter words and reveal open", () => {
     const r = one(`<img src="a.jpg" alt="A" width="4" height="3" s="reveal open">`);
     expect(r.found).toEqual([]);
     expect(r.html).toContain(`class="k-reveal-open"`);
-    expect(r.css).toContain("@keyframes k-reveal-open {\n  from { clip-path: inset(100% 0 0 0); }\n}");
+    // A mask, not clip-path: an image clipped to nothing isn't lazy-loaded.
+    expect(r.css).toContain("@keyframes k-reveal-open {\n  from { mask-size: 100% 0%; }\n}");
+    expect(r.css).toContain("mask-position: bottom;");
+    expect(r.css).not.toContain("inset(100% 0 0 0)");
     expect(r.css).toContain("animation-timeline: view();");
   });
 });

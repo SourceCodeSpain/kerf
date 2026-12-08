@@ -823,6 +823,11 @@ function listLayoutRule(usage: Usage): string {
  * is. Longhands throughout: a minifier would fold them into the animation
  * shorthand, where view() isn't allowed, and drop the rule.
  */
+/** The mask enter open and reveal open grow from one edge: all of it shows once grown. */
+function openMask(edge: "top" | "bottom"): string[] {
+  return ["mask-image: linear-gradient(#000 0 0)", "mask-repeat: no-repeat", `mask-position: ${edge}`, "mask-size: 100% 100%"];
+}
+
 function revealRules(
   name: string,
   duration: string,
@@ -873,9 +878,11 @@ function motionRules(usage: Usage): string[] {
     moving.push(rule(".k-enter-fade", ["animation: k-fade var(--k-duration, 0.6s) ease var(--k-delay, 0s) both"]));
   }
   if (used("k-enter-open")) {
-    // A picture opens from the top down, settling from a little larger.
-    out.push("@keyframes k-open {\n  from { clip-path: inset(0 0 100% 0); scale: 1.06; }\n}");
-    moving.push(rule(".k-enter-open", [`animation: k-open var(--k-duration, 1.2s) ${ease} var(--k-delay, 0s) both`]));
+    // A picture opens from the top down, settling from a little larger. A
+    // mask, not clip-path: a browser doesn't lazy-load an image clipped to
+    // nothing, so it would open on an empty box and the picture pop in after.
+    out.push("@keyframes k-open {\n  from { mask-size: 100% 0%; scale: 1.06; }\n}");
+    moving.push(rule(".k-enter-open", [...openMask("top"), `animation: k-open var(--k-duration, 1.2s) ${ease} var(--k-delay, 0s) both`]));
   }
   if (used("k-enter-words")) {
     // Kerf wraps each word in two spans when it compiles the page (html.ts):
@@ -891,8 +898,10 @@ function motionRules(usage: Usage): string[] {
     for (let i = 1; i < MAX_WORDS; i++) out.push(rule(`.k-w${i}`, [`--k-wi: ${i}`]));
   }
   if (used("k-reveal-open")) {
-    // A picture opens from its bottom edge up as it scrolls into view.
-    out.push("@keyframes k-reveal-open {\n  from { clip-path: inset(100% 0 0 0); }\n}");
+    // A picture opens from its bottom edge up as it scrolls into view, under
+    // a mask for the same reason as enter open: it loads before it arrives.
+    out.push("@keyframes k-reveal-open {\n  from { mask-size: 100% 0%; }\n}");
+    moving.push(rule(".k-reveal-open", openMask("bottom")));
     moving.push(...revealRules("k-reveal-open", "var(--k-duration, 1.2s)", ease, "entry 0% cover 40%"));
   }
   if (used("k-reveal-line")) {
