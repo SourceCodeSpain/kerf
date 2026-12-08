@@ -89,11 +89,11 @@ describe("motion", () => {
     expect(r.css).toContain("@keyframes k-rise");
     expect(r.css).toContain(".k-delay-150 {\n  --k-delay: 150ms;\n}");
     const moving = r.css.slice(r.css.indexOf("@media (prefers-reduced-motion: no-preference) {\n  .k-enter"));
-    expect(moving).toContain("animation: k-rise 0.8s");
+    expect(moving).toContain("animation: k-rise 0.9s");
     expect(moving).toContain("animation-timeline: view()");
     expect(moving).toContain("translate: 0 -4px");
-    // Nothing rises from invisible: the headline still paints at once.
-    expect(r.css).not.toMatch(/@keyframes k-rise \{[^}]*opacity/);
+    // It fades in as it rises, as entrances usually do.
+    expect(r.css).toMatch(/@keyframes k-rise \{[^}]*opacity: 0/);
   });
 
   test("delay steps and breakpoints", () => {
@@ -248,5 +248,27 @@ describe("a coloured box with nothing to read", () => {
     expect(astro(`<div s="bg-device pad 8">Hi</div>`)).toHaveLength(1);
     expect(astro(`<div s="bg-device pad 8">{n}</div>`)).toHaveLength(1);
     expect(astro(`<div s="bg-device pad 8"><label>Name <input name="n"></label></div>`).length).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("menu", () => {
+  test("opens from the bottom of its header, with the page dimmed below it", () => {
+    const r = one(`<header s="sticky"><nav id="m" popover s="menu md:row 24"><a href="/">Home</a></nav><button popovertarget="m" s="button md:hide">Menu</button></header>`);
+    expect(r.css).toContain("@supports (position-anchor: --k-menu) {");
+    expect(r.css).toContain(":where(header:has(.k-menu)) {\n    anchor-name: --k-menu;\n  }");
+    expect(r.css).toContain("top: anchor(bottom, 0px);");
+    expect(r.css).toContain(".k-menu::backdrop {\n    position-anchor: --k-menu;");
+  });
+});
+
+describe("open and drift", () => {
+  test("enter open and drift move only without reduced motion; drift takes no breakpoint", () => {
+    const r = one(`<img src="a.jpg" alt="Calpe" width="4" height="3" s="enter open delay 300"><div s="scroll clip" tabindex="0" role="region" aria-label="Work"><div s="row 16 drift"><img src="b.jpg" alt="B" width="4" height="3"><img src="b.jpg" alt="" aria-hidden="true" width="4" height="3"></div></div>`);
+    expect(r.found).toEqual([]);
+    const motion = r.css.slice(r.css.indexOf("@media (prefers-reduced-motion: no-preference)"));
+    expect(motion).toContain("animation: k-open 1.2s");
+    expect(motion).toContain("animation: k-drift 80s linear infinite");
+    expect(r.css).toContain("@keyframes k-drift {\n  to { translate: -50% 0; }\n}");
+    expect(one(`<div s="md:drift">x</div>`).found[0]?.[2]).toMatch(/can't change by breakpoint/);
   });
 });

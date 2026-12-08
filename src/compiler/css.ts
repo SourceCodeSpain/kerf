@@ -216,6 +216,7 @@ export function atomDeclarations(a: Atom, sys: System): string[] {
     case "lift":
     case "enter":
     case "reveal":
+    case "drift":
     case "until-target":
       return [];
     case "delay":
@@ -808,9 +809,8 @@ function listLayoutRule(usage: Usage): string {
  */
 /**
  * Motion and #target. enter, reveal and lift move only for people who haven't
- * asked for less motion; translate (not transform) leaves an element's own
- * transform alone, and rise doesn't start invisible, so a headline that rises
- * in still counts as painted at once (Largest Contentful Paint).
+ * asked for less motion; translate and scale (not transform) leave an
+ * element's own transform alone.
  */
 function motionRules(usage: Usage): string[] {
   const used = (cls: string) => usage.atoms.has(cls);
@@ -818,12 +818,25 @@ function motionRules(usage: Usage): string[] {
   const moving: string[] = [];
   const ease = "cubic-bezier(0.2, 0.7, 0.2, 1)";
   if (used("k-enter-rise")) {
-    out.push("@keyframes k-rise {\n  from { translate: 0 1rem; }\n}");
-    moving.push(rule(".k-enter-rise", [`animation: k-rise 0.8s ${ease} var(--k-delay, 0s) both`]));
+    out.push("@keyframes k-rise {\n  from { opacity: 0; translate: 0 1.5rem; }\n}");
+    moving.push(rule(".k-enter-rise", [`animation: k-rise 0.9s ${ease} var(--k-delay, 0s) both`]));
   }
   if (used("k-enter-fade")) {
     out.push("@keyframes k-fade {\n  from { opacity: 0; }\n}");
     moving.push(rule(".k-enter-fade", ["animation: k-fade 0.6s ease var(--k-delay, 0s) both"]));
+  }
+  if (used("k-enter-open")) {
+    // A picture opens from the top down, settling from a little larger.
+    out.push("@keyframes k-open {\n  from { clip-path: inset(0 0 100% 0); scale: 1.06; }\n}");
+    moving.push(rule(".k-enter-open", [`animation: k-open 1.2s ${ease} var(--k-delay, 0s) both`]));
+  }
+  if (used("k-drift")) {
+    // A strip whose content is there twice drifts left by one copy, then
+    // starts again: an endless line. Paused while pointed at or focused.
+    out.push("@keyframes k-drift {\n  to { translate: -50% 0; }\n}");
+    out.push(rule(".k-drift", ["width: max-content", "flex-wrap: nowrap"]));
+    moving.push(rule(".k-drift", ["animation: k-drift 80s linear infinite"]));
+    moving.push(rule(".k-drift:hover,\n.k-drift:focus-within", ["animation-play-state: paused"]));
   }
   if (used("k-enter-draw")) {
     // An SVG line with pathLength="1": the dash is the whole line, and it slides in.
@@ -1017,6 +1030,17 @@ export function buildCss(usage: Usage, sys: System): string {
         out.push(rule(".k-menu:popover-open", ["display: flex", "flex-direction: column"]));
         // The page behind is dimmed: it's inactive, and a tap on it closes the menu.
         out.push(rule(".k-menu::backdrop", ["background-color: rgb(0 0 0 / 0.4)"]));
+        // It opens from the bottom of the header it's in, not over it, so the
+        // header and the button that closes it stay in view. Browsers without
+        // anchor positioning open it at the top of the screen.
+        out.push(
+          `@supports (position-anchor: --k-menu) {\n${[
+            rule(":where(header:has(.k-menu))", ["anchor-name: --k-menu"]),
+            rule(".k-menu", ["position-anchor: --k-menu", "top: anchor(bottom, 0px)", "bottom: 0", "height: fit-content", "max-height: none"]),
+            // The dimmed page starts there too: the header stays as it is.
+            rule(".k-menu::backdrop", ["position-anchor: --k-menu", "top: anchor(bottom, 0px)"]),
+          ].join("\n\n").replace(/^(?=.)/gm, "  ")}\n}`,
+        );
         out.push(
           rule(":where(.k-menu a[href])", [
             "display: flex",

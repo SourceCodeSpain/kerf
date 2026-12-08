@@ -178,6 +178,7 @@ const FLAG_DETAIL: Record<string, string> = {
   "until-target": "shown only when the URL's #fragment names it",
   fixed: "pinned to the screen (top, bottom, start, end)",
   upright: "not italic",
+  drift: "a strip that drifts sideways in a loop (put its content in twice)",
 };
 
 const PROP_DETAIL: Record<string, string> = {
@@ -214,7 +215,7 @@ const PROP_DETAIL: Record<string, string> = {
   font: "one of your fonts (fonts in the config)",
   self: "this child's own alignment across the layout",
   order: "first or last in its layout",
-  enter: "arrives when the page loads: rise, fade or draw",
+  enter: "arrives when the page loads: rise, fade, open or draw",
   width: "a share of the parent's width",
   "min-height": "at least this tall, from the width scale",
   "col-start": "the grid column it starts at",
