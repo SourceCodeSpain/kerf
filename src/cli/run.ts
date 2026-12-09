@@ -17,6 +17,7 @@ import {
   type WriteCache,
 } from "../node/project.js";
 import { DEFAULT_LIVE_PORT, liveScriptTag, startLiveServer, type LiveServer } from "../node/live.js";
+import type { Studio } from "../studio/index.js";
 
 export interface Io {
   cwd: string;
@@ -34,6 +35,8 @@ Commands
   init     create kerf.config.js, AGENTS.md (if missing) and src/index.html (if src/ is missing)
   check    compile without writing; exit 1 on errors
   build    check, then write HTML, assets and the stylesheet to outDir
+  studio   build --live, and open Kerf Studio: every page audited in your
+           browser (axe-core) next to the build's checks, with the line to fix
   lsp      a language server for editors: diagnostics as you type,
            s= completion, CSS on hover, quick fixes (stdin/stdout)
 
@@ -41,7 +44,10 @@ Options
   -w, --watch       check or build again on every change (Ctrl+C to stop)
   --live            build --watch: update open pages as you save (CSS without a
                     reload, errors in the page); implies --watch
-  --port <n>        --live: the port pages connect to (default 35729)
+  --port <n>        --live, studio: the port pages connect to (default 35729)
+  --url <address>   studio: your own server's address, when it serves the pages
+                    (PHP, Laravel, WordPress): http://localhost:8000
+  --no-open         studio: don't open the browser
   --json            check, build: print the result as JSON (for CI and agents)
   --config <file>   config file (default: kerf.config.js)
   --hue <0-360>     brand hue for init (default 250)
@@ -57,6 +63,12 @@ interface Args {
   watch: boolean;
   live: boolean;
   port?: string;
+  /** studio: the server that serves the pages, when it isn't Kerf. */
+  url?: string;
+  /** studio: open the dashboard in the browser. */
+  open: boolean;
+  /** studio: set by the command. */
+  studio?: boolean;
   json: boolean;
   /** lsp: talk over stdin/stdout (the only transport; editors pass it anyway). */
   stdio?: boolean;
@@ -66,7 +78,7 @@ interface Args {
 }
 
 export function parseArgs(argv: string[]): Args {
-  const args: Args = { force: false, watch: false, live: false, json: false, help: false, version: false, unknown: [] };
+  const args: Args = { force: false, watch: false, live: false, open: true, json: false, help: false, version: false, unknown: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     const [flag, inline] = a.startsWith("--") && a.includes("=") ? [a.slice(0, a.indexOf("=")), a.slice(a.indexOf("=") + 1)] : [a, undefined];
@@ -77,6 +89,8 @@ export function parseArgs(argv: string[]): Args {
     else if (flag === "-w" || flag === "--watch") args.watch = true;
     else if (flag === "--live") args.live = args.watch = true;
     else if (flag === "--port") args.port = value();
+    else if (flag === "--url") args.url = value();
+    else if (flag === "--no-open") args.open = false;
     else if (flag === "--json") args.json = true;
     else if (flag === "--stdio") args.stdio = true;
     else if (flag === "-h" || flag === "--help") args.help = true;
@@ -332,9 +346,14 @@ interface Outcome {
   errorText?: string;
 }
 
-async function checkOrBuild(write: boolean, args: Args, io: Io, loaded: LoadedConfig, cache?: WriteCache, live?: string): Promise<Outcome> {
+async function checkOrBuild(write: boolean, args: Args, io: Io, loaded: LoadedConfig, cache?: WriteCache, live?: string, studio?: Studio): Promise<Outcome> {
   const c = paint(io);
-  const { result, paths, counts, written, changed, markupChanged } = await runProject(io.cwd, loaded, { write, cache, live });
+  const { result, paths, counts, written, changed, markupChanged, outputs } = await runProject(io.cwd, loaded, { write, cache, live, sourceAttrs: !!studio });
+  if (studio) {
+    const { builtPages } = await import("../studio/index.js");
+    studio.configure({ outDir: paths.outDir });
+    studio.update({ diagnostics: result.diagnostics, pages: builtPages(io.cwd, paths.outDir, outputs), markupChanged });
+  }
   const { errors, warnings } = countBySeverity(result.diagnostics);
 
   // One JSON object on stdout: what an agent or a CI step reads instead of the text.
@@ -455,12 +474,18 @@ async function watchProject(write: boolean, args: Args, io: Io): Promise<number>
 
   // Live reload: a server pages connect to, and a script tag in every page.
   let server: LiveServer | undefined;
+  let studio: Studio | undefined;
   if (args.live) {
     const port = args.port === undefined ? DEFAULT_LIVE_PORT : Number(args.port);
     if (!Number.isInteger(port) || port < 0 || port > 65535) throw new ProjectError(`--port must be a port number, got "${args.port}"`);
-    server = await startLiveServer(port);
+    if (args.studio) {
+      const { Studio } = await import("../studio/index.js");
+      studio = new Studio({ cwd: io.cwd, outDir: resolve(io.cwd, DEFAULTS.outDir), url: args.url, project: display(dirname(io.cwd), io.cwd) });
+    }
+    server = await startLiveServer(port, { studio: !!studio, handle: studio?.handle });
   }
   const live = server && liveScriptTag(server.port);
+  const studioUrl = server && studio?.url(server.port);
 
   const once = async () => {
     running = true;
@@ -507,7 +532,7 @@ async function watchProject(write: boolean, args: Args, io: Io): Promise<number>
       watchInput(projectPaths(io.cwd, loaded.config).input);
       // A changed config can change every output; don't trust the cache.
       if (why.includes(display(io.cwd, loaded.path))) resetWriteCache(cache);
-      const outcome = await checkOrBuild(write, args, io, loaded, cache, live);
+      const outcome = await checkOrBuild(write, args, io, loaded, cache, live, studio);
       let removed = false;
       if (outcome.written) {
         const now = new Set(outcome.written);
@@ -603,8 +628,16 @@ async function watchProject(write: boolean, args: Args, io: Io): Promise<number>
     watchers = [inputWatcher, rootWatcher].filter((w): w is FSWatcher => !!w);
   };
 
-  io.out(c.dim(`kerf ${write ? "build" : "check"} --watch${server ? ` --live (pages connect to http://localhost:${server.port})` : ""} — Ctrl+C to stop`));
+  if (studioUrl) {
+    io.out(`Kerf Studio: ${studioUrl}`);
+    io.out(c.dim(args.url ? `pages from ${args.url} — they load the live script while Studio runs` : `pages at http://localhost:${server!.port}/`));
+    io.out(c.dim("Ctrl+C to stop"));
+  } else io.out(c.dim(`kerf ${write ? "build" : "check"} --watch${server ? ` --live (pages connect to http://localhost:${server.port})` : ""} — Ctrl+C to stop`));
   await once();
+  if (studioUrl && args.open) {
+    const { openBrowser } = await import("../studio/editor.js");
+    openBrowser(studioUrl);
+  }
   // Without a config (or with a broken one) nothing is watched yet: watch the folder.
   if (!rootWatcher) watchInput(watchedInput ?? resolve(io.cwd, "src"));
 
@@ -616,6 +649,7 @@ async function watchProject(write: boolean, args: Args, io: Io): Promise<number>
   clearTimeout(timer);
   for (const w of watchers) w.close();
   if (server) {
+    studio?.close();
     await server.close();
     // Don't leave the live script in the output: build once more without it.
     if (!failed) {
@@ -663,6 +697,10 @@ export async function run(argv: string[], io: Io): Promise<number> {
           io.err("--port is for --live");
           return 1;
         }
+        if (args.url !== undefined || !args.open) {
+          io.err(`${args.url !== undefined ? "--url" : "--no-open"} is for kerf studio`);
+          return 1;
+        }
         if (args.json && args.watch) {
           io.err("--json can't be used with --watch: it prints one result");
           return 1;
@@ -670,11 +708,27 @@ export async function run(argv: string[], io: Io): Promise<number> {
         if (args.watch) return await watchProject(write, args, io);
         return (await checkOrBuild(write, args, io, await loadConfig(io.cwd, args.config))).code;
       }
+      case "studio": {
+        if (args.json) {
+          io.err("--json is for check and build");
+          return 1;
+        }
+        if (args.url !== undefined) {
+          try {
+            const u = new URL(args.url);
+            if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error();
+          } catch {
+            io.err(`--url must be an address like http://localhost:8000, got "${args.url}"`);
+            return 1;
+          }
+        }
+        return await watchProject(true, { ...args, live: true, watch: true, studio: true }, io);
+      }
       case "lsp":
         // Its own process for the editor's lifetime; nothing on stdout but the protocol.
         return await (await import("../lsp/server.js")).serve();
       default: {
-        const near = closest(args.command, ["init", "check", "build", "lsp"]);
+        const near = closest(args.command, ["init", "check", "build", "studio", "lsp"]);
         io.err(`unknown command "${args.command}"${near ? ` → did you mean "kerf ${near}"?` : ""}\n\n${USAGE}`);
         return 1;
       }

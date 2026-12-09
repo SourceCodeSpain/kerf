@@ -28,6 +28,7 @@ It checks the work as it goes, with the file, the line and a fix:
 - **Names and labels:** form fields without labels, images without alt, links and buttons with no name, `<iframe>`s without a title.
 - **ARIA and the keyboard:** misspelled roles and `aria-*` attributes, controls inside `aria-hidden`, `role="button"` the keyboard can't reach, `tabindex` above 0, `outline: none` with no focus ring.
 - **The page:** missing `lang` or `<title>`, blocked zoom, duplicate ids, sound that plays on its own, `<meta http-equiv="refresh">` timers.
+- **The markup:** end tags that close nothing, elements left open, `<div/>`, duplicate attributes and a missing doctype: what the browser repairs its own way.
 - **Warnings** for skipped heading levels, vague link text, videos without captions, small links packed too close together, and more.
 
 [The full list is on the website.](https://kerfcss.dev/docs/checks/) It works with plain HTML, PHP, WordPress, Vite, Next.js, Astro, Vue, React and Svelte, and in VS Code and JetBrains IDEs as you type.
@@ -46,6 +47,7 @@ npx kerf init
 npx kerf build          # src/ → dist/, with dist/kerf.css
 npx kerf build --watch
 npx kerf build --live   # --watch, and open pages update as you save
+npx kerf studio         # build --live, and every page audited in your browser
 npx kerf check --json   # diagnostics as JSON, for CI and AI agents
 ```
 
@@ -65,6 +67,10 @@ Or `brew install sourcecodespain/kerf/kerf` ([tap](https://github.com/SourceCode
 The install script puts it in `~/.kerf/bin`, which the script adds to your PATH; run it again to update. For a version: `curl -fsSL https://kerfcss.dev/install.sh | KERF_VERSION=0.8.0 sh`; or download the archives from [GitHub releases](https://github.com/SourceCodeSpain/kerf/releases) (with `SHA256SUMS`). Binaries: Linux x64 and arm64 (glibc, and musl for Alpine, which needs `apk add libstdc++ libgcc`), macOS Apple Silicon and Intel, Windows x64. The Vite, Next.js and PostCSS plugins need the npm package.
 
 With `--live`, pages served by your own server (PHP, Laravel, a static server) connect to Kerf on `localhost:35729` (`--port` to change it): when only CSS changed (your `.css` or the config) the stylesheets are swapped without a reload, when the markup changed (`s=` included) the page reloads, and a failed build shows its errors in the page. The script tag is only added while `--live` runs, and removed when you stop it. Vite and Next.js have their own hot reload.
+
+### Kerf Studio
+
+`kerf studio` builds like `kerf build --live` and opens a page in your browser that lists every page of the site with its problems. The build's checks are joined by [axe-core](https://github.com/dequelabs/axe-core), which audits each page in the browser it's open in: what JavaScript adds, content from a CMS, and real contrast over images. Each problem names the file and line it came from, even inside layouts and partials, and opens it in your editor (VS Code, Cursor, JetBrains IDEs, Zed, Sublime Text; or set `KERF_EDITOR`); "Show in the page" outlines the element in a preview at phone, tablet or desktop width. Pages served by your own server (PHP, Laravel, WordPress) work too: `kerf studio --url http://localhost:8000`. Nothing extra to install: axe-core comes with Kerf, in the npm package and the standalone binary, and runs in your own browser.
 
 `kerf init` also writes an `AGENTS.md`, so AI coding agents write `s=` and run the checks.
 

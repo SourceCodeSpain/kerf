@@ -36,11 +36,14 @@ for (const target of targets) {
   ]);
   if (target.startsWith("darwin") && platform() === "darwin") run("codesign", ["--force", "--sign", "-", join(dir, bin)]);
   copyFileSync(join(root, "LICENSE"), join(dir, "LICENSE"));
+  // axe-core, built in for Kerf Studio, is MPL-2.0: its licence goes with it.
+  copyFileSync(join(root, "node_modules", "axe-core", "LICENSE"), join(dir, "axe-core-LICENSE.txt"));
   const archive = join(out, `kerf-${target}${windows ? ".zip" : ".tar.gz"}`);
   rmSync(archive, { force: true });
   // Windows' own tar writes zip with -a; elsewhere zip does.
-  if (!windows) run("tar", ["-czf", archive, bin, "LICENSE"], dir);
-  else if (platform() === "win32") run("tar", ["-a", "-cf", archive, bin, "LICENSE"], dir);
-  else run("zip", ["-q", archive, bin, "LICENSE"], dir);
+  const files = [bin, "LICENSE", "axe-core-LICENSE.txt"];
+  if (!windows) run("tar", ["-czf", archive, ...files], dir);
+  else if (platform() === "win32") run("tar", ["-a", "-cf", archive, ...files], dir);
+  else run("zip", ["-q", archive, ...files], dir);
   console.log(`✓ ${archive}`);
 }

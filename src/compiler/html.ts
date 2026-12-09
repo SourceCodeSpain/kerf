@@ -1,4 +1,4 @@
-import { parse, parseFragment, type DefaultTreeAdapterMap } from "parse5";
+import { parse, parseFragment, type DefaultTreeAdapterMap, type ParserError } from "parse5";
 import { checkPair, checkTapTarget } from "../check/index.js";
 import { closest, has } from "../util.js";
 import { ARIA_ATTRS, AUTOCOMPLETE_TOKENS, ROLES, UNNAMED_ELEMENTS, WIDGET_ROLES, badAutocomplete, badLang } from "./aria.js";
@@ -130,6 +130,15 @@ const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input"
 /** k- class names inside template code: k-hide, k-md-pad-16, k-button--primary. */
 const CODE_CLASS = /(?<![\w-])k-[a-z0-9]+(?:-[a-z0-9]+)*(?:--[a-z0-9-]+)?/g;
 
+export interface CompileOptions {
+  /**
+   * Add data-kerf-src="file:line" to each element of a page, so Kerf Studio
+   * can take a problem found in the browser back to the line that wrote it.
+   * Only while Studio runs; normal builds never have it.
+   */
+  sourceAttrs?: boolean;
+}
+
 export interface HtmlResult {
   html: string;
   diagnostics: Diagnostic[];
@@ -178,13 +187,17 @@ export function compileHtml(
   usage: Usage,
   format: Format = "html",
   locate?: Locate,
+  options: CompileOptions = {},
 ): HtmlResult {
   const masked = maskTemplate(source, format);
   const text = masked.text;
   // Parse as a full document whenever the file has document-level tags:
   // fragment parsing drops <html>/<head>/<body>, and their s= would be lost.
   const isDocument = /<!doctype|<(html|head|body)[\s>]/i.test(text);
-  const opts = { sourceCodeLocationInfo: true } as const;
+  // What the browser has to repair (stray end tags, <div/>, a missing
+  // doctype): only in plain HTML, where template code can't be the cause.
+  const parseErrors: ParserError[] = [];
+  const opts = { sourceCodeLocationInfo: true, ...(format === "html" ? { onParseError: (e: ParserError) => void parseErrors.push(e) } : {}) } as const;
   const root = isDocument ? parse(blankCodeBeforeBody(text, masked.code), opts) : parseFragment(text, opts);
   const isCode = (start: number, end: number) => masked.code.some(([s, e]) => s < end && e > start);
   const lineStarts = [0];
@@ -1784,6 +1797,42 @@ export function compileHtml(
     }
   }
 
+  for (const e of parseErrors) {
+    const said = PARSE_ERRORS[e.code];
+    // Only codes Kerf explains: the rest are rare or about characters, not markup.
+    if (!said) continue;
+    diagnostics.push({ rule: "html", severity: "warning", ...where(e.startOffset), message: said[0], suggestion: said[1] });
+  }
+  if (format === "html") diagnostics.push(...checkTags(root as Node, text, where));
+
+  if (options.sourceAttrs && SOURCE_FORMATS.has(format)) {
+    const tagSource = (n: Element) => {
+      const t = n.sourceCodeLocation?.startTag;
+      return t ? source.slice(t.startOffset, t.endOffset) : "";
+    };
+    const mark = (n: Node) => {
+      if (isElement(n)) {
+        // The head isn't on screen.
+        if (["head", "script", "style", "template"].includes(n.tagName)) return;
+        const tag = n.sourceCodeLocation?.startTag;
+        const raw = tagSource(n);
+        // Elements of the page as written: not components (<Card>), not
+        // tags code writes, and not ones that already say where they're from.
+        if (tag && n.tagName !== "html" && /^<[a-z]/.test(raw) && !isCode(tag.startOffset, tag.endOffset) && !attr(n, "data-kerf-src")) {
+          const at = where(tag.startOffset);
+          if (at.line) {
+            const end = tag.startOffset + 1 + n.tagName.length;
+            edits.push({ start: end, end, text: ` data-kerf-src="${escapeAttr(`${at.file}:${at.line}`)}"` });
+          }
+        }
+      }
+      // SVG's and MathML's insides are one picture or formula.
+      if (isElement(n) && (n.tagName === "svg" || n.tagName === "math")) return;
+      if ("childNodes" in n) (n as { childNodes: Node[] }).childNodes.forEach(mark);
+    };
+    mark(root as Node);
+  }
+
   let html = source;
   for (const e of edits.sort((a, b) => b.start - a.start)) {
     html = html.slice(0, e.start) + e.text + html.slice(e.end);
@@ -1841,4 +1890,109 @@ export function mergeClassAttr(raw: string, added: string[], format: Format): st
 function allText(n: Node): string {
   if (n.nodeName === "#text") return (n as { value?: string }).value ?? "";
   return "childNodes" in n ? (n as { childNodes: Node[] }).childNodes.map(allText).join("") : "";
+}
+
+/** Formats whose pages Studio audits in the browser: what --live adds its script to. */
+const SOURCE_FORMATS: ReadonlySet<Format> = new Set(["html", "php", "blade", "edge", "twig", "erb", "handlebars"]);
+
+const escapeAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+
+/**
+ * parse5's error codes (the HTML standard's parse errors) that point at a
+ * mistake in the markup, with what to write instead. The browser repairs
+ * each one its own way, which may not be what you meant.
+ */
+const PARSE_ERRORS: Record<string, [message: string, suggestion: string]> = {
+  "missing-doctype": ["the page has no <!doctype html>: browsers lay it out in quirks mode, the 1990s rules", "<!doctype html> as the first line"],
+  "non-void-html-element-start-tag-with-trailing-solidus": ["\"/>\" doesn't close an HTML element: everything after it ends up inside", "an end tag (<div></div>), since only void elements like <img> and <br> stand alone"],
+  "duplicate-attribute": ["the same attribute twice in one tag: the browser keeps the first and ignores the rest", "one of them, with the value you meant"],
+  "missing-whitespace-between-attributes": ["two attributes with no space between them", "a space between them"],
+  "unexpected-character-in-attribute-name": ["a quote or < in an attribute's name: usually a quote missing or one too many", "check the quotes in this tag"],
+  "unexpected-equals-sign-before-attribute-name": ["an = where an attribute name should be", "the attribute's name before the ="],
+  "unexpected-character-in-unquoted-attribute-value": ["a quote, = or < in an attribute value without quotes", "quotes around the value"],
+  "missing-attribute-value": ["an attribute with = and no value", "a value after the =, or no ="],
+  "end-tag-with-attributes": ["attributes on an end tag: the browser ignores them", "the attributes on the start tag"],
+  "end-tag-with-trailing-solidus": ["\"/>\" on an end tag", "</tag> without the /"],
+  "eof-in-tag": ["the file ends inside a tag", "a > to close the tag"],
+  "eof-in-comment": ["a comment that never ends: everything after <!-- is hidden", "--> to end the comment"],
+  "abrupt-closing-of-empty-comment": ["<!--> and <!---> end the comment at once", "<!-- text -->"],
+  "nested-comment": ["<!-- inside a comment: the comment ends at the first -->", "one comment, or two after each other"],
+  "misplaced-doctype": ["a <!doctype> that isn't at the start: the browser ignores it", "one <!doctype html>, as the first line"],
+  "disallowed-content-in-noscript-in-head": ["something other than <link>, <meta> or <style> in a <noscript> in <head>", "only <link>, <meta> and <style>, or the <noscript> in <body>"],
+  "nested-noscript-in-head": ["a <noscript> inside a <noscript>", "one <noscript>"],
+  "eof-in-element-that-can-contain-only-text": ["the file ends inside a <script>, <style>, <textarea> or <title>", "its end tag"],
+  "missing-semicolon-after-character-reference": ["a character reference without its ;", "the ; (&copy; not &copy)"],
+  "unknown-named-character-reference": ["an &…; the browser doesn't know: it shows as written", "the character itself, or &amp; for an &"],
+};
+
+/** End tags HTML lets you leave out: the next tag or the parent's end closes them. */
+const OPTIONAL_END = new Set(["html", "head", "body", "p", "li", "dt", "dd", "rt", "rp", "optgroup", "option", "colgroup", "caption", "thead", "tbody", "tfoot", "tr", "td", "th"]);
+/** Elements whose content is text up to their own end tag. */
+const RAW_TEXT = new Set(["script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript", "plaintext"]);
+const HTML_NS = "http://www.w3.org/1999/xhtml";
+
+/**
+ * End tags that don't match: parse5 builds the tree the browser would, but
+ * reports few of the repairs. Its source locations show them: an element
+ * with a start tag and no end tag was closed by something else, and an end
+ * tag no element claims was dropped (or, for </p>, given an empty <p>).
+ */
+function checkTags(root: Node, text: string, where: (at: number) => { file: string; line?: number; offset?: number }): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  const claimed = new Set<number>();
+  const skip: Array<[number, number]> = [];
+  const walk = (n: Node) => {
+    if (n.nodeName === "#comment") {
+      const loc = (n as { sourceCodeLocation?: { startOffset: number; endOffset: number } }).sourceCodeLocation;
+      if (loc) skip.push([loc.startOffset, loc.endOffset]);
+    }
+    if (isElement(n)) {
+      const loc = n.sourceCodeLocation;
+      const foreign = n.namespaceURI !== HTML_NS;
+      if (loc?.startTag) skip.push([loc.startTag.startOffset, loc.startTag.endOffset]);
+      if (loc?.endTag) claimed.add(loc.endTag.startOffset);
+      if (loc && RAW_TEXT.has(n.tagName) && loc.startTag) skip.push([loc.startTag.endOffset, loc.endTag?.startOffset ?? loc.endOffset]);
+      if (!foreign && loc && !VOID.has(n.tagName)) {
+        const raw = loc.startTag ? text.slice(loc.startTag.startOffset, loc.startTag.endOffset) : "";
+        if (loc.startTag && !loc.endTag && !OPTIONAL_END.has(n.tagName) && !raw.endsWith("/>")) {
+          out.push({
+            rule: "html",
+            severity: "warning",
+            ...where(loc.startTag.startOffset),
+            message: `<${n.tagName}> isn't closed: the browser closes it where it decides, which may not be where you meant`,
+            suggestion: `</${n.tagName}> where it ends`,
+          });
+        }
+      }
+    }
+    const kids = n.nodeName === "template" && "content" in n ? (n as DefaultTreeAdapterMap["template"]).content.childNodes : "childNodes" in n ? (n as { childNodes: Node[] }).childNodes : [];
+    kids.forEach(walk);
+  };
+  walk(root);
+  // End tags no element claims: the browser dropped them.
+  for (const m of text.matchAll(/<\/([a-zA-Z][a-zA-Z0-9-]*)\s*>/g)) {
+    const at = m.index!;
+    if (claimed.has(at) || skip.some(([s, e]) => at >= s && at < e)) continue;
+    const name = m[1]!.toLowerCase();
+    if (name === "p") {
+      out.push({
+        rule: "html",
+        severity: "warning",
+        ...where(at),
+        message: "</p> with no paragraph open (a <div>, list or heading inside a <p> closes it): the browser adds an empty one here",
+        suggestion: "a <div> instead of the <p>, or the </p> removed",
+      });
+      continue;
+    }
+    // Other optional and void end tags (</li>, </br>): the browser copes.
+    if (OPTIONAL_END.has(name) || VOID.has(name)) continue;
+    out.push({
+      rule: "html",
+      severity: "warning",
+      ...where(at),
+      message: `</${name}> doesn't close anything open here: the browser ignores it, so the elements around it may not end where you meant`,
+      suggestion: `remove it, or add the <${name}> it belongs to`,
+    });
+  }
+  return out;
 }

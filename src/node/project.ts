@@ -120,6 +120,8 @@ export interface ProjectResult {
    * count, so live reload can swap the CSS instead of reloading the page.
    */
   markupChanged: boolean;
+  /** Each compiled file and where its output goes (Studio maps pages to their source). */
+  outputs: Array<{ source: string; output: string }>;
 }
 
 /**
@@ -145,13 +147,15 @@ export function resetWriteCache(cache: WriteCache): void {
 export async function runProject(
   cwd: string,
   loaded: LoadedConfig,
-  { write, cache, read = (f) => readFile(f, "utf8"), live }: {
+  { write, cache, read = (f) => readFile(f, "utf8"), live, sourceAttrs }: {
     write: boolean;
     cache?: WriteCache;
     /** How to read a source file: the editor passes its unsaved buffers through this. */
     read?: (file: string) => Promise<string>;
     /** A script tag to add to every page (live reload), before </body>. */
     live?: string;
+    /** Kerf Studio: data-kerf-src on each element of a page. */
+    sourceAttrs?: boolean;
   },
 ): Promise<ProjectResult> {
   const { config } = loaded;
@@ -216,7 +220,8 @@ export async function runProject(
   const stylesheets = await Promise.all(
     other.filter((f) => f.toLowerCase().endsWith(".css")).map(async (f) => ({ path: display(cwd, f), source: await read(f) })),
   );
-  const result = compile(config, sources, display(cwd, loaded.path), stylesheets);
+  const result = compile(config, sources, display(cwd, loaded.path), stylesheets, { sourceAttrs });
+  const outputs = sources.map((s) => ({ source: s.path, output: join(paths.outDir, relative(paths.input, s.abs)) }));
   const written: string[] = [];
   const changed: string[] = [];
   let markupChanged = false;
@@ -259,7 +264,7 @@ export async function runProject(
     }
   }
 
-  return { result, paths, counts: { html, templates: compiled.length - html, other: other.length }, written, changed, markupChanged };
+  return { result, paths, counts: { html, templates: compiled.length - html, other: other.length }, written, changed, markupChanged, outputs };
 }
 
 /**
