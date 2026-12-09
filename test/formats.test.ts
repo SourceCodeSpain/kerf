@@ -117,11 +117,12 @@ describe("server templates", () => {
     expect(r.html).not.toContain("k-pad-13");
   });
 
-  test("code in <head> doesn't end the head: the <body> keeps its s=", () => {
-    const head = (code: string) => `<!DOCTYPE html>\n<html lang="en">\n<head>\n<title>x</title>\n${code}\n</head>\n<body s="bg-surface">\n<main><h1>x</h1></main>\n</body>\n</html>`;
+  test("code above the doctype or in <head> doesn't start the body early: the <body> keeps its s=", () => {
+    const head = (code: string) => `${code}\n<!DOCTYPE html>\n<html lang="en">\n<head>\n<title>x</title>\n${code}\n</head>\n<body s="bg-surface">\n<main><h1>x</h1></main>\n</body>\n</html>`;
     const cases: Array<[string, string]> = [
       ["v.blade.php", `@vite(['resources/css/app.css'])`],
       ["v.edge", `@vite(['resources/css/app.css'])\n@stack('dumper')`],
+      ["v.edge", `{{-- The layout --}}\n@let(theme = request.plainCookie('theme'))`],
       ["v.php", `<?php wp_head(); ?>`],
       ["v.twig", `{{ vite('app.css') }}`],
     ];
