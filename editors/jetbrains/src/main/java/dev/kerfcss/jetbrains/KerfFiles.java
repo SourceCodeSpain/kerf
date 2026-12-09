@@ -19,7 +19,7 @@ final class KerfFiles {
    * with s= in JSX, and CSS. Blade's .blade.php ends in .php.
    */
   private static final Set<String> EXTENSIONS = Set.of(
-      "html", "htm", "php", "phtml", "twig", "njk", "nunjucks", "jinja", "jinja2", "liquid", "erb", "ejs",
+      "html", "htm", "php", "phtml", "edge", "twig", "njk", "nunjucks", "jinja", "jinja2", "liquid", "erb", "ejs",
       "hbs", "handlebars", "mustache", "vue", "svelte", "astro", "jsx", "tsx", "js", "mjs", "css");
 
   static boolean isChecked(VirtualFile file) {
