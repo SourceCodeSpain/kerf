@@ -138,6 +138,27 @@ export interface HtmlResult {
 /** Where an offset in the compiled text came from (layouts and includes are several files). */
 export type Locate = (offset: number) => { file: string; line: number };
 
+/**
+ * Template code outside the tags before <body> (an Edge or Blade comment or
+ * @let above the doctype, Blade's @vite or wp_head() in <head>) is masked as
+ * text, and text there makes a browser, and parse5, start the body at once:
+ * the real <body> tag that follows is then dropped, and its s= with it. Code
+ * there can only add to the head, or print nothing, so it is parsed as
+ * whitespace instead, keeping every offset and line.
+ */
+function blankCodeBeforeBody(text: string, code: Array<[number, number]>): string {
+  const body = /<body[\s>]/i.exec(text);
+  if (!body) return text;
+  let out = text;
+  for (const [s, e] of code) {
+    if (e > body.index) break;
+    // Inside a tag (an attribute's value, or attributes code adds) it isn't text.
+    if (text.lastIndexOf("<", s - 1) > text.lastIndexOf(">", s - 1)) continue;
+    out = out.slice(0, s) + out.slice(s, e).replace(/[^\n]/g, " ") + out.slice(e);
+  }
+  return out;
+}
+
 /** A location parse5 reports: the start offset is all that's needed. */
 type Loc = { startOffset: number } | null | undefined;
 
@@ -164,7 +185,7 @@ export function compileHtml(
   // fragment parsing drops <html>/<head>/<body>, and their s= would be lost.
   const isDocument = /<!doctype|<(html|head|body)[\s>]/i.test(text);
   const opts = { sourceCodeLocationInfo: true } as const;
-  const root = isDocument ? parse(text, opts) : parseFragment(text, opts);
+  const root = isDocument ? parse(blankCodeBeforeBody(text, masked.code), opts) : parseFragment(text, opts);
   const isCode = (start: number, end: number) => masked.code.some(([s, e]) => s < end && e > start);
   const lineStarts = [0];
   for (let i = 0; i < source.length; i++) if (source[i] === "\n") lineStarts.push(i + 1);
