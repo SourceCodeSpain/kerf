@@ -117,6 +117,21 @@ describe("server templates", () => {
     expect(r.html).not.toContain("k-pad-13");
   });
 
+  test("code in <head> doesn't end the head: the <body> keeps its s=", () => {
+    const head = (code: string) => `<!DOCTYPE html>\n<html lang="en">\n<head>\n<title>x</title>\n${code}\n</head>\n<body s="bg-surface">\n<main><h1>x</h1></main>\n</body>\n</html>`;
+    const cases: Array<[string, string]> = [
+      ["v.blade.php", `@vite(['resources/css/app.css'])`],
+      ["v.edge", `@vite(['resources/css/app.css'])\n@stack('dumper')`],
+      ["v.php", `<?php wp_head(); ?>`],
+      ["v.twig", `{{ vite('app.css') }}`],
+    ];
+    for (const [path, code] of cases) {
+      const r = one(path, head(code));
+      expect(r.messages, path).toEqual([]);
+      expect(r.html, path).toBe(head(code).replace(`s="bg-surface"`, `class="k-bg-surface"`));
+    }
+  });
+
   test("contrast is still followed through the template's tree", () => {
     const r = one("a.twig", `<section s="bg-accent">{% for x in xs %}<p s="text-muted">{{ x }}</p>{% endfor %}</section>`);
     expect(r.messages).toEqual([
