@@ -158,6 +158,7 @@ export function parseS(value: string, sys: System): Parsed {
         if (isKeywordProp(t) && (KEYWORD_PROPS[t] as readonly string[]).includes(tokens[i + 1] ?? "")) i++;
         if ((t === "ratio" && RATIO.test(tokens[i + 1] ?? "")) || (t === "round" && (tokens[i + 1] === "full" || tokens[i + 1] === "lg")) || (t === "reveal" && (tokens[i + 1] === "open" || tokens[i + 1] === "line"))) i++;
         if ((t === "cols" && COLS.test(tokens[i + 1] ?? "")) || (t === "font" && has(sys.fonts, tokens[i + 1] ?? ""))) i++;
+        if (t === "parallax" && isNumber(tokens[i + 1] ?? "")) i++;
         continue;
       }
       if (!t) {
@@ -208,6 +209,10 @@ export function parseS(value: string, sys: System): Parsed {
       // "reveal open": a picture that opens as it scrolls into view;
       // "reveal line": a ruled row whose rule draws across, then its text.
       atom(`reveal-${tokens[i + 1]}` as Prop, true);
+      i++;
+    } else if (t === "parallax" && tokens[i + 1] !== undefined && isNumber(tokens[i + 1]!)) {
+      // "parallax 12": how far it moves; "parallax" alone is the default.
+      atom("parallax", Number(tokens[i + 1]));
       i++;
     } else if (isFlag(t)) {
       atom(t, true);
@@ -336,7 +341,9 @@ export function parseS(value: string, sys: System): Parsed {
 
 /** k-pad-16, k-center, and with a breakpoint k-md-pad-16, k-md-center. */
 export function atomClass(a: Atom, bp?: string): string {
-  const base = isFlag(a.prop)
+  const base = a.prop === "parallax" && typeof a.value === "number"
+    ? `parallax-${a.value}`
+    : isFlag(a.prop)
     ? a.prop
     : a.prop === "round"
       ? a.value === "full" ? "round-full" : a.value === "lg" ? "round-lg" : "round"

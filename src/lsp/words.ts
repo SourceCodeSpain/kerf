@@ -92,6 +92,7 @@ function valuesFor(prop: string, sys: System): string[] | undefined {
   if (isKeywordProp(prop)) return [...KEYWORD_PROPS[prop]];
   if (prop === "ratio") return ["16:9", "4:3", "3:2", "1:1", "21:9", "9:16"];
   if (prop === "round") return ["lg", "full"];
+  if (prop === "parallax") return ["8", "12", "16"];
   return undefined;
 }
 
@@ -125,6 +126,8 @@ export function groups(value: string, sys: System): Token[][] {
     } else if (next && bare === "reveal" && (next.text === "open" || next.text === "line")) {
       out.push([t, ts[++i]!]);
     } else if (next && bare === "round" && (next.text === "full" || next.text === "lg")) {
+      out.push([t, ts[++i]!]);
+    } else if (next && bare === "parallax" && isNumber(next.text)) {
       out.push([t, ts[++i]!]);
     } else {
       out.push([t]);
@@ -184,7 +187,7 @@ const FLAG_DETAIL: Record<string, string> = {
   drift: "a strip that drifts sideways in a loop (put its content in twice)",
   "reveal-open": "a picture that opens as it scrolls into view (written reveal open)",
   "reveal-line": "a ruled row: the rule draws across, then its text (written reveal line)",
-  parallax: "a picture in a clip frame moves slower than the page",
+  parallax: "a picture in a clip frame moves slower than the page; parallax 12 moves it further (% of its height, 2 to 16, default 6)",
 };
 
 const PROP_DETAIL: Record<string, string> = {

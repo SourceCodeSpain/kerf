@@ -333,3 +333,12 @@ describe("compiler suggestion", () => {
     expect(r.diagnostics.map((d) => [d.message, d.suggestion])).toEqual([[`unknown "fg-text-muted"`, "text-muted"]]);
   });
 });
+
+describe("parallax with an amount", () => {
+  test("is one item, offers amounts, and says what the number is", () => {
+    expect(groups("cover parallax 12 round", sys).map((g) => g.map((t) => t.text).join(" "))).toEqual(["cover", "parallax 12", "round"]);
+    const r = completionsAt("cover parallax ", 15, sys);
+    expect(r.items.map((c) => c.label)).toEqual(expect.arrayContaining(["8", "12", "16"]));
+  });
+});
+
