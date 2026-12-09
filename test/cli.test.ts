@@ -247,12 +247,14 @@ describe("kerf check / build", () => {
       "src/index.html": good,
       "src/header.php": `<header s="row 16 justify between"><?php the_title(); ?></header>`,
       "src/views/a.blade.php": `<p s="text-muted">{{ $x }}</p>`,
+      "src/views/b.edge": `@if(x)\n<p s="text-muted">{{ x }}</p>\n@end`,
       "src/app.ts": `export const a = 1;`,
     });
     expect(await kerf("build")).toBe(0);
-    expect(out.at(-1)).toMatch(/^✓ 1 HTML file and 2 templates → dist\/ /);
+    expect(out.at(-1)).toMatch(/^✓ 1 HTML file and 3 templates → dist\/ /);
     expect(await read("dist/header.php")).toBe(`<header class="k-row-16 k-justify-between"><?php the_title(); ?></header>`);
     expect(await read("dist/views/a.blade.php")).toBe(`<p class="k-fg-text-muted">{{ $x }}</p>`);
+    expect(await read("dist/views/b.edge")).toBe(`@if(x)\n<p class="k-fg-text-muted">{{ x }}</p>\n@end`);
     expect(await read("dist/app.ts")).toBe(`export const a = 1;`);
     expect(await read("dist/kerf.css")).toContain(".k-justify-between {");
   });

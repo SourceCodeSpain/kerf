@@ -18,7 +18,7 @@ export type LiveMessage =
   | { type: "ok" };
 
 /** Formats a page can be: only these get the live script. Components (JSX, Vue…) are Vite's job. */
-const PAGE_FORMATS: ReadonlySet<Format> = new Set(["html", "php", "blade", "twig", "erb", "handlebars"]);
+const PAGE_FORMATS: ReadonlySet<Format> = new Set(["html", "php", "blade", "edge", "twig", "erb", "handlebars"]);
 
 export function liveScriptTag(port: number): string {
   return `<script src="http://localhost:${port}/__kerf/live.js" async></script>`;

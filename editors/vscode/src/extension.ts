@@ -25,6 +25,7 @@ const LANGUAGES = [
   "html",
   "php",
   "blade",
+  "edge",
   "twig",
   "nunjucks",
   "jinja",
@@ -45,7 +46,7 @@ const LANGUAGES = [
 ];
 
 /** Template files by name, whatever language the editor gives them. */
-const PATTERN = "**/*.{njk,jinja,jinja2,liquid,erb,ejs,hbs,handlebars,mustache,twig,blade.php}";
+const PATTERN = "**/*.{njk,jinja,jinja2,liquid,erb,ejs,hbs,handlebars,mustache,twig,blade.php,edge}";
 
 let client: LanguageClient | undefined;
 
