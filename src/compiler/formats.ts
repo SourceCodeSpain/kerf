@@ -10,6 +10,7 @@ export type Format =
   | "html"
   | "php"
   | "blade"
+  | "edge"
   | "twig"
   | "erb"
   | "handlebars"
@@ -21,6 +22,7 @@ export type Format =
 /** Longest suffix first, so .blade.php wins over .php. */
 const EXTENSIONS: Array<[string, Format]> = [
   [".blade.php", "blade"],
+  [".edge", "edge"],
   [".html", "html"],
   [".htm", "html"],
   [".php", "php"],
@@ -467,6 +469,45 @@ function maskBlade(m: Masker) {
   }
 }
 
+/**
+ * Edge (AdonisJS): {{-- --}}, {{{ }}}, {{ }}, @{{ }} (printed as is), and tags
+ * (@if(…), @end, @!component(…), @layouts.app(), @let(…)…). The expressions
+ * are JavaScript, so their ends are found with the JS scanner: `}}` inside an
+ * object literal or a string doesn't close them early.
+ *
+ * Unlike Blade, an Edge tag must start its line: `@word` anywhere else is
+ * markup, which keeps Alpine's `@click="…"` an attribute Kerf can check.
+ * A tag's arguments may run over several lines.
+ */
+function maskEdge(m: Masker) {
+  m.pairs("{{--", "--}}");
+  const src = m.src;
+  for (let i = src.indexOf("{{"); i !== -1; i = src.indexOf("{{", i + 1)) {
+    if (m.inside(i)) continue;
+    const start = i > 0 && src[i - 1] === "@" ? i - 1 : i;
+    const triple = src[i + 2] === "{";
+    const close = triple ? "}}}" : "}}";
+    // Scan the expression as JS, then expect the closing braces.
+    // skipJs stops just past a "}" at depth 0: step back onto it.
+    let j = skipJs(src, i + (triple ? 3 : 2), "}") - 1;
+    while (j < src.length && !src.startsWith(close, j)) j = skipJs(src, j + 1, "}") - 1;
+    const end = j >= src.length ? src.length : j + close.length;
+    m.add(start, end);
+    i = end - 1;
+  }
+  const tag = /^[ \t]*(@!?[a-zA-Z][\w.]*)/gm;
+  for (let x = tag.exec(src); x; x = tag.exec(src)) {
+    const at = x.index + x[0].length - x[1]!.length;
+    if (m.inside(at)) continue;
+    let end = at + x[1]!.length;
+    let j = end;
+    while (src[j] === " ") j++;
+    if (src[j] === "(") end = skipJs(src, j + 1, ")");
+    m.add(at, end);
+    tag.lastIndex = Math.max(end, tag.lastIndex);
+  }
+}
+
 /** Vue: {{ }} and bound attributes (:x, v-*, @x, #slot) hold JS. */
 function maskVue(m: Masker) {
   m.pairs("{{", "}}");
@@ -489,6 +530,9 @@ export function maskTemplate(source: string, format: Format): Masked {
     case "blade":
       m.pairs("<?", "?>");
       maskBlade(m);
+      break;
+    case "edge":
+      maskEdge(m);
       break;
     case "twig":
       m.pairs("{#", "#}");
