@@ -18,6 +18,7 @@ import {
   type Atom,
   type System,
   type TextStep,
+  DEFAULT_PARALLAX,
 } from "./system.js";
 
 /** Everything markup asked for: the CSS covers exactly this. */
@@ -912,20 +913,28 @@ function motionRules(usage: Usage): string[] {
     moving.push(...revealRules("k-reveal-line", "var(--k-duration, 1.1s)", ease, "entry 0% entry 80%"));
     moving.push(...revealRules("k-reveal-line > *", "0.7s", ease, "entry 30% entry 100%", "k-reveal", "calc(var(--k-delay, 0s) + 0.35s)", false));
   }
-  if (used("k-parallax")) {
-    // A picture in a clip frame moves a little slower than the page as it
-    // scrolls past, enlarged just enough that its edges never show.
-    out.push("@keyframes k-parallax {\n  from { translate: 0 -6%; }\n  to { translate: 0 6%; }\n}");
-    moving.push(
-      `@supports (animation-timeline: view()) {\n${rule(".k-parallax", [
-        "scale: 1.14",
-        "animation-name: k-parallax",
-        "animation-timing-function: linear",
-        "animation-fill-mode: both",
-        "animation-timeline: view()",
-        "animation-range: cover 0% cover 100%",
-      ]).replace(/^(?=.)/gm, "  ")}\n}`,
-    );
+  // A picture in a clip frame moves a little slower than the page as it
+  // scrolls past, enlarged just enough that its edges never show: by twice
+  // how far it moves, and 2% more. "parallax" moves 6% of its height each
+  // way, "parallax 12" 12%; each amount used gets its own keyframes.
+  const parallax = [...usage.atoms]
+    .filter(([, a]) => a.prop === "parallax")
+    .map(([name, a]) => ({ name, n: typeof a.value === "number" ? a.value : DEFAULT_PARALLAX }))
+    .sort((a, b) => a.n - b.n);
+  const parallaxRules: string[] = [];
+  for (const { n, name } of parallax) {
+    out.push(`@keyframes ${name} {\n  from { translate: 0 -${n}%; }\n  to { translate: 0 ${n}%; }\n}`);
+    parallaxRules.push(rule(`.${name}`, [
+      `scale: ${+(1.02 + (2 * n) / 100).toFixed(2)}`,
+      `animation-name: ${name}`,
+      "animation-timing-function: linear",
+      "animation-fill-mode: both",
+      "animation-timeline: view()",
+      "animation-range: cover 0% cover 100%",
+    ]));
+  }
+  if (parallaxRules.length) {
+    moving.push(`@supports (animation-timeline: view()) {\n${parallaxRules.join("\n").replace(/^(?=.)/gm, "  ")}\n}`);
   }
   if (used("k-drift")) {
     // A strip whose content is there twice drifts left by one copy, then

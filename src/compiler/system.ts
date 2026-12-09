@@ -77,6 +77,14 @@ export const MAX_DELAY = 3000;
 /** `duration 1600`: how long enter or reveal plays, in milliseconds, steps of DELAY_STEP. */
 export const MIN_DURATION = 200;
 export const MAX_DURATION = 3000;
+/**
+ * `parallax 12`: how far the picture moves as it scrolls past, in % of its
+ * height each way, in steps of 2. Plain `parallax` is DEFAULT_PARALLAX. It is
+ * enlarged by twice that (and 2% more) so its edges never show in the frame.
+ */
+export const MIN_PARALLAX = 2;
+export const MAX_PARALLAX = 16;
+export const DEFAULT_PARALLAX = 6;
 /** Motion and #target words: one look at every width, so no breakpoint prefix. */
 export const NO_BREAKPOINT = ["enter", "delay", "duration", "reveal", "reveal-open", "reveal-line", "parallax", "lift", "until-target", "drift"] as const;
 export type NumberProp = (typeof NUMBER_PROPS)[number];
@@ -162,6 +170,7 @@ export type ColourProp = (typeof COLOUR_PROPS)[number];
 /** One utility: a property and a validated value. Order of PROPS is CSS output order. */
 export type Atom =
   | { prop: Flag; value: true }
+  | { prop: "parallax"; value: number }
   | { prop: SpaceProp | GridProp | "max" | "height" | "min-height" | "size" | "fit" | "delay" | "duration"; value: number }
   | { prop: "self"; value: (typeof SELF)[number] }
   | { prop: "order"; value: (typeof ORDER)[number] }
@@ -427,6 +436,15 @@ export interface Problem {
  * or what is wrong with it.
  */
 export function validateAtom(prop: Prop, value: unknown, sys: System): Atom | Problem {
+  if (prop === "parallax" && value !== true && value !== "" && value !== undefined) {
+    const n = typeof value === "number" ? value : Number(value);
+    if (Number.isInteger(n) && n >= MIN_PARALLAX && n <= MAX_PARALLAX && n % 2 === 0) return { prop, value: n };
+    const near = Number.isFinite(n) ? Math.min(MAX_PARALLAX, Math.max(MIN_PARALLAX, Math.round(n / 2) * 2)) : undefined;
+    return {
+      message: `parallax ${value} — how far the picture moves, in % of its height: ${MIN_PARALLAX} to ${MAX_PARALLAX} in steps of 2 (parallax alone is ${DEFAULT_PARALLAX})`,
+      suggestion: near === undefined ? `parallax ${DEFAULT_PARALLAX * 2}` : `parallax ${near}`,
+    };
+  }
   if (isFlag(prop)) {
     if (value === true || value === "" || value === undefined) return { prop, value: true };
     return { message: `${prop} takes no value (got ${JSON.stringify(value)})` };

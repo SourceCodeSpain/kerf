@@ -332,6 +332,32 @@ describe("reveal line, parallax, and two motions on one element", () => {
     expect(r.css).toContain("animation-name: k-parallax;");
     expect(r.css).toContain("scale: 1.14;");
   });
+  test("parallax 12 moves it further, enlarged by twice that so its edges stay hidden", () => {
+    const r = one(`<div s="clip"><img src="a.jpg" alt="Calpe" width="16" height="9" s="ratio 16:9 cover parallax 12"></div>`);
+    expect(r.found).toEqual([]);
+    expect(r.html).toContain(`class="k-ratio-16-9 k-cover k-parallax-12"`);
+    expect(r.css).toContain("@keyframes k-parallax-12 {\n  from { translate: 0 -12%; }\n  to { translate: 0 12%; }\n}");
+    expect(r.css).toMatch(/\.k-parallax-12 \{\n\s+scale: 1\.26;\n\s+animation-name: k-parallax-12;/);
+    expect(r.css).not.toContain("@keyframes k-parallax {");
+  });
+  test("parallax alone is 6, as before, and each amount used gets its own rule", () => {
+    const r = one(`<div s="clip"><img src="a.jpg" alt="A" width="4" height="3" s="parallax"></div><div s="clip"><img src="b.jpg" alt="B" width="4" height="3" s="parallax 16"></div>`);
+    expect(r.found).toEqual([]);
+    expect(r.css).toContain("@keyframes k-parallax {\n  from { translate: 0 -6%; }\n  to { translate: 0 6%; }\n}");
+    expect(r.css).toMatch(/\.k-parallax \{\n\s+scale: 1\.14;/);
+    expect(r.css).toMatch(/\.k-parallax-16 \{\n\s+scale: 1\.34;/);
+  });
+  test("parallax amount mistakes", () => {
+    const found = (s: string) => one(`<div s="clip"><img src="a.jpg" alt="A" width="4" height="3" s="${s}"></div>`).found.map((f) => f.slice(2));
+    expect(found("parallax 13")).toEqual([["parallax 13 — how far the picture moves, in % of its height: 2 to 16 in steps of 2 (parallax alone is 6)", "parallax 14"]]);
+    expect(found("parallax 40")[0]?.[1]).toBe("parallax 16");
+    // The number goes with the word, so it isn't reported again as stray.
+    expect(found("md:parallax 12")).toHaveLength(1);
+  });
+  test("a k-parallax-12 class written by hand is read back", () => {
+    const r = one(`<div class="clip"><img src="a.jpg" alt="A" width="4" height="3" class="k-parallax-12"></div>`);
+    expect(r.css).toContain("@keyframes k-parallax-12");
+  });
   test("two motions on one element: a warning", () => {
     expect(one(`<img src="a.jpg" alt="A" width="4" height="3" s="reveal open parallax">`).found.map((f) => f[2])).toEqual(["reveal open and parallax on one element: only one of them plays"]);
   });
