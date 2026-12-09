@@ -56,11 +56,25 @@ export function agentScript(port: number): string {
     }),
   }));
 
+  // Symbols (→, ✗, ★) and single characters carry meaning and need contrast
+  // like any text, but axe leaves them to a person by default: measure them.
+  // (Colour emoji, which draw in their own colours, axe doesn't check at all.)
+  let configured = false;
+  const configure = () => {
+    if (configured) return;
+    configured = true;
+    // Options given here replace the check's own (its thresholds too): add to them.
+    const own = window.axe._audit?.checks?.["color-contrast"]?.options;
+    if (!own) return;
+    window.axe.configure({ checks: [{ id: "color-contrast", options: { ...own, ignoreUnicode: false, ignoreLength: true } }] });
+  };
+
   const audit = async () => {
     if (running) { again = true; return; }
     running = true;
     try {
       await loadAxe();
+      configure();
       if (document.fonts) await document.fonts.ready;
       const result = await window.axe.run(
         { include: [document], exclude: [["kerf-live-errors"], ["kerf-studio-mark"]] },

@@ -200,6 +200,10 @@ describe("Studio's server", () => {
     expect(script).toContain("/__kerf/report");
     // An element with id="axe" is window.axe too: only axe-core has run().
     expect(script).toContain(`typeof window.axe?.run === "function"`);
+    // Symbols and single characters are measured, on top of axe's own options.
+    expect(script).toContain("{ ...own, ignoreUnicode: false, ignoreLength: true }");
+    // The whole script is valid JavaScript.
+    expect(() => new Function(script)).not.toThrow();
     const plain = await startLiveServer(0);
     try {
       const text = await new Promise<string>((ok) => {
