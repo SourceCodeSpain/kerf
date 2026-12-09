@@ -11,6 +11,7 @@ const one = (path: string, source: string, cfg: KerfConfig = config) => {
 describe("formats", () => {
   test("by extension, longest first", () => {
     expect(formatOf("a/b.blade.php")).toBe("blade");
+    expect(formatOf("resources/views/home.edge")).toBe("edge");
     expect(formatOf("header.php")).toBe("php");
     expect(formatOf("base.html.twig")).toBe("twig");
     expect(formatOf("page.njk")).toBe("twig");
@@ -81,10 +82,11 @@ describe("server templates", () => {
     expect(r.html).toBe(src);
   });
 
-  test("Blade, Twig, ERB and Handlebars", () => {
+  test("Blade, Twig, Edge, ERB and Handlebars", () => {
     const cases: Array<[string, string]> = [
       ["v.blade.php", `@if($user)\n<a href="{{ route('home') }}" s="button primary" @click="go">{{ $user->name }}</a>\n@endif {!! $html !!} {{-- <p s="pad 13"> --}}`],
       ["v.twig", `{% if user %}<a href="{{ path('home') }}" s="button primary">{{ user.name }}</a>{% endif %}{# <p s="pad 13"> #}`],
+      ["v.edge", `@if(user)\n<a href="{{ route('home') }}" s="button primary" @click="go">{{ user.name }}</a>\n@end {{{ html }}} {{-- <p s="pad 13"> --}}`],
       ["v.erb", `<% if user %><a href="<%= root_path %>" s="button primary"><%= user.name %></a><% end %>`],
       ["v.hbs", `{{#if user}}<a href="{{url}}" s="button primary">{{user.name}}</a>{{/if}}{{!-- <p s="pad 13"> --}}`],
     ];
@@ -94,6 +96,25 @@ describe("server templates", () => {
       expect(r.html, path).toContain(`class="k-button k-button--primary"`);
       expect(r.html.replace(/ class="k-button k-button--primary"/, ""), path).toBe(src.replace(/ s="button primary"/, ""));
     }
+  });
+
+  test("Edge: braces in expressions, @{{ escapes, tags only at the start of a line", () => {
+    const src = [
+      `@layouts.app({ title: 'Outbox' })`,
+      `  @!logo({ size: 28 })`,
+      `  @form({`,
+      `    action: route('outbox.approve', { id: item.id }),`,
+      `    method: 'POST',`,
+      `  })`,
+      `  @end`,
+      `<button type="button" s="button" @click="open = !open">{{ fmt({ a: '}}' }) }} @{{ raw }} {{-- <i s="pad 13"> --}}</button>`,
+      `<b x-text="'@if(x)'">{{{ '<em s="pad 13">' }}}</b>`,
+      `@end`,
+    ].join("\n");
+    const r = one("v.edge", src);
+    expect(r.messages).toEqual([]);
+    expect(r.html).toBe(src.replace(`s="button"`, `class="k-button"`));
+    expect(r.html).not.toContain("k-pad-13");
   });
 
   test("contrast is still followed through the template's tree", () => {
