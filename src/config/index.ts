@@ -170,8 +170,18 @@ export interface FontDef {
   fallback?: {
     /** Local fonts to resize, first found wins, e.g. ["Arial", "Liberation Sans"]. */
     local: string[];
-    /** Percentages, measured against the first local font. */
+    /**
+     * How much to scale the local font so its letters take the same width
+     * as yours, in %, measured against the first local font.
+     */
     sizeAdjust?: number;
+    /**
+     * Your font's ascent, descent and line gap, in % of the font size,
+     * divided by sizeAdjust (the browser scales these too). Newsreader's
+     * ascent is 1470 of 2000 units, 73.5%; with sizeAdjust 92 that is
+     * 79.9. Without ascent and descent the fallback keeps its own line
+     * height, so the page moves when the font swaps in, and Kerf warns.
+     */
     ascent?: number;
     descent?: number;
     lineGap?: number;

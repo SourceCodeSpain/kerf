@@ -652,6 +652,13 @@ export function buildSystem(
     message,
     suggestion,
   });
+  const warn = (message: string, suggestion?: string): Diagnostic => ({
+    rule: "config",
+    severity: "warning",
+    file,
+    message,
+    suggestion,
+  });
 
   const text = textScale(config.text);
   if (!text.has("base")) diagnostics.push(err(`text.steps must include "base"`));
@@ -718,6 +725,19 @@ export function buildSystem(
     }
     if (f?.fallback && !(Array.isArray(f.fallback.local) && f.fallback.local.length)) {
       diagnostics.push(err(`${at}.fallback.local — the local fonts to resize, e.g. ["Arial", "Liberation Sans"]`));
+    }
+    // sizeAdjust matches the width; the line height comes from ascent and
+    // descent. Without them the fallback keeps its own, so a line holding it
+    // is taller or shorter than with the font, and the page moves when the
+    // font swaps in. With display: optional nothing swaps, so it can't.
+    const missing = (["ascent", "descent"] as const).filter((m) => f?.fallback?.[m] === undefined);
+    const swaps = (f?.files ?? []).some((file) => file?.display !== "optional");
+    if (f?.fallback?.local?.length && missing.length && swaps) {
+      const family = typeof f.family === "string" && f.family.trim() ? f.family : "the font";
+      diagnostics.push(warn(
+        `${at}.fallback — no ${missing.join(" or ")}: the fallback keeps its own line height, so lines change height when ${family} swaps in and the page moves`,
+        `${missing.join(" and ")} from ${family}'s file, as % of the font size, divided by sizeAdjust (or display: "optional" on its files)`,
+      ));
     }
   }
   for (const v of space) {
