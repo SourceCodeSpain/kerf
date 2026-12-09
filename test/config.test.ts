@@ -109,3 +109,34 @@ describe("text.sizes", () => {
     expect(diagnostics.filter((d) => d.severity === "error").map((d) => d.message.split(" — ")[0])).toEqual(["text.sizes.md", "text.sizes.muted", "text.sizes.Big"]);
   });
 });
+
+describe("font fallbacks", () => {
+  const newsreader = (fallback: object, display?: "optional") => ({
+    family: "Newsreader",
+    generic: "serif" as const,
+    files: [{ src: "/fonts/newsreader-italic.woff2", style: "italic" as const, weight: 400, display }],
+    fallback: { local: ["Georgia Italic"], style: "italic" as const, ...fallback },
+  });
+  const warnings = (font: object) =>
+    buildSystem({ brand: { hue: 250 }, fonts: { serif: font as never } }).diagnostics.filter((d) => d.severity === "warning");
+
+  test("one resized for width but not height warns: lines change height when the font swaps in", () => {
+    const [w, ...rest] = warnings(newsreader({ sizeAdjust: 92 }));
+    expect(rest).toEqual([]);
+    expect(w?.rule).toBe("config");
+    expect(w?.message).toBe(
+      "fonts.serif.fallback — no ascent or descent: the fallback keeps its own line height, so lines change height when Newsreader swaps in and the page moves",
+    );
+    expect(w?.suggestion).toBe(`ascent and descent from Newsreader's file, as % of the font size, divided by sizeAdjust (or display: "optional" on its files)`);
+  });
+
+  test("names only what's missing", () => {
+    expect(warnings(newsreader({ sizeAdjust: 92, ascent: 79.9 }))[0]?.message).toMatch(/^fonts\.serif\.fallback — no descent:/);
+  });
+
+  test("no warning with both, with display optional, or with no fallback", () => {
+    expect(warnings(newsreader({ sizeAdjust: 92, ascent: 79.9, descent: 28.8, lineGap: 0 }))).toEqual([]);
+    expect(warnings(newsreader({ sizeAdjust: 92 }, "optional"))).toEqual([]);
+    expect(warnings({ family: "Newsreader", files: [{ src: "/fonts/newsreader-italic.woff2" }] })).toEqual([]);
+  });
+});
