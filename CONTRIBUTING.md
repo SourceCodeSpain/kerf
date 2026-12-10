@@ -52,6 +52,6 @@ By contributing you agree that your work is released under the MIT licence.
 
 ## Releases (maintainers)
 
-1. Bump `version` in package.json on `main` and push. Within 24 hours of the last release the release workflow stops unless that commit's message starts with "Hotfix".
+1. Bump `version` in package.json on `main` and push. Within 20 hours of the last release the release workflow stops unless that commit's message starts with "Hotfix".
 2. Tag that commit `v<version>` and push the tag.
 3. Approve the `npm` deployment in the Actions run. The release workflow checks the tag is on `main` and matches package.json, runs typecheck, tests and build, and publishes with npm trusted publishing (no tokens).

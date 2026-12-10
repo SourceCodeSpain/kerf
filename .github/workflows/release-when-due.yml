@@ -2,7 +2,7 @@ name: Release when due
 
 # Releases the version on main once one a day allows it, so nobody has to be
 # awake for it. Commit the version bump ("Version 0.11.0") to main whenever
-# it's ready; within the hour after the last release turns 24 hours old, this
+# it's ready; within the hour after the last release turns 20 hours old, this
 # tags it, and the tag starts release.yml. A version commit starting "Hotfix"
 # goes out at the next check.
 #
@@ -48,7 +48,7 @@ jobs:
             echo "$version is already on npm: nothing to do"; exit 0
           fi
           last="$(npm view @kerfcss/kerf time --json | node -e 'const t=JSON.parse(require("fs").readFileSync(0));const v=JSON.parse(require("child_process").execSync("npm view @kerfcss/kerf version --json"));console.log(t[v])')"
-          due=$(( $(date -d "$last" +%s) + 86400 ))
+          due=$(( $(date -d "$last" +%s) + 72000 ))
           if [ "$(date +%s)" -lt "$due" ] && ! git log -1 --format=%s HEAD | grep -qi '^hotfix'; then
             echo "$version waits: the last release was $last, so it's due after $(date -u -d "@$due" '+%Y-%m-%d %H:%M UTC')"; exit 0
           fi
