@@ -36,14 +36,15 @@ jobs:
             echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
 
       # At most one release a day, so people aren't asked to update every few
-      # hours: changes wait for the next day's release. A fix for something
+      # hours: changes wait for the next day's release. 20 hours, not 24, so a
+      # nightly run a few minutes earlier than the last publish isn't skipped. A fix for something
       # broken can go out sooner, with a version commit starting "Hotfix".
       - name: One release a day
         run: |
           last="$(npm view @kerfcss/kerf time --json | node -e 'const t=JSON.parse(require("fs").readFileSync(0));const v=JSON.parse(require("child_process").execSync("npm view @kerfcss/kerf version --json"));console.log(t[v])')"
           age=$(( $(date +%s) - $(date -d "$last" +%s) ))
           echo "last release $last, $((age / 3600)) hours ago"
-          if [ "$age" -lt 86400 ] && ! git log -1 --format=%s "$GITHUB_SHA" | grep -qi '^hotfix'; then
+          if [ "$age" -lt 72000 ] && ! git log -1 --format=%s "$GITHUB_SHA" | grep -qi '^hotfix'; then
             echo "::error::the last release was $((age / 3600)) hours ago: one a day, or a version commit starting \"Hotfix\" for a fix that can't wait"
             exit 1
           fi
