@@ -7,7 +7,7 @@
 - **Completion in `s="…"`**: words, scale values, colour roles, component variants and breakpoints, from your own `kerf.config.js`.
 - **CSS on hover**: what an item turns into, exactly as a build writes it.
 
-Works in HTML, PHP, Twig, Nunjucks, Jinja, Liquid, ERB, EJS, Handlebars, Mustache, Vue, Svelte, Astro, JSX/TSX and your own `.css` files, in any project with a `kerf.config.js`.
+Works in HTML, PHP, Twig, Nunjucks, Jinja, Liquid, ERB, EJS, Handlebars, Mustache, Edge, Vue, Svelte, Astro, JSX/TSX and your own `.css` files, in any project with a `kerf.config.js`.
 
 Install it from [JetBrains Marketplace](https://plugins.jetbrains.com/plugin/37065-kerf), or search for **Kerf** in **Settings → Plugins → Marketplace**.
 

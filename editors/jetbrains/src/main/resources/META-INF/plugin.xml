@@ -10,7 +10,7 @@
   <li>Quick fixes: <code>pad 13</code> to <code>pad 12</code> or <code>pad 16</code>, a typo to the word it meant, a text colour that fails contrast to one that passes.</li>
   <li>Completion in <code>s=</code> from your <code>kerf.config.js</code>, and the CSS each word becomes on hover.</li>
 </ul>
-<p>It runs your project's own Kerf (0.5.0 or later) with Node, so the editor reports exactly what your build does, or the standalone <code>kerf</code> for projects without Node. It works in HTML, PHP, Blade, Twig, Nunjucks, Jinja, Liquid, ERB, EJS, Handlebars, Mustache, JSX and TSX, Vue, Svelte, Astro and CSS files in a project with a <code>kerf.config.js</code>.</p>
+<p>It runs your project's own Kerf (0.5.0 or later) with Node, so the editor reports exactly what your build does, or the standalone <code>kerf</code> for projects without Node. It works in HTML, PHP, Blade, Twig, Nunjucks, Jinja, Liquid, ERB, EJS, Handlebars, Mustache, Edge, JSX and TSX, Vue, Svelte, Astro and CSS files in a project with a <code>kerf.config.js</code>.</p>
 <p><a href="https://kerfcss.dev/docs/tools/#editor">Docs</a> · <a href="https://github.com/SourceCodeSpain/kerf">Source</a></p>
 ]]></description>
 

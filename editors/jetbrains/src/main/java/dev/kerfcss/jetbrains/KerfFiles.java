@@ -20,7 +20,7 @@ final class KerfFiles {
    */
   private static final Set<String> EXTENSIONS = Set.of(
       "html", "htm", "php", "phtml", "twig", "njk", "nunjucks", "jinja", "jinja2", "liquid", "erb", "ejs",
-      "hbs", "handlebars", "mustache", "vue", "svelte", "astro", "jsx", "tsx", "js", "mjs", "css");
+      "hbs", "handlebars", "mustache", "edge", "vue", "svelte", "astro", "jsx", "tsx", "js", "mjs", "css");
 
   static boolean isChecked(VirtualFile file) {
     if (!file.isInLocalFileSystem() || file.isDirectory()) return false;
