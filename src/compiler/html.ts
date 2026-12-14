@@ -13,7 +13,8 @@ import type { Diagnostic } from "../diagnostics.js";
 const STRICT_FROM: string | null = null;
 /** A new check's error, as a warning until STRICT_FROM. */
 const soon = (d: Diagnostic): Diagnostic => (STRICT_FROM && d.severity === "error" ? { ...d, severity: "warning", becomesError: STRICT_FROM } : d);
-import { useAtom, useListLayout, type Usage } from "./css.js";
+import { cssVars, useAtom, useListLayout, type Usage } from "./css.js";
+import { checkStylesheet } from "./stylesheet.js";
 import { BRACE_ATTRS, maskTemplate, type Format } from "./formats.js";
 import { atomClass, itemClasses, parseClasses, parseS, type Item } from "./items.js";
 import { DISPLAY_PROPS, MAX_WORDS, WEIGHTS, componentProps, isFlag, isLargeText, lineHeightFor, type Atom, type Problem, type System } from "./system.js";
@@ -1935,6 +1936,42 @@ export function compileHtml(
     kids.forEach(findHidden);
   };
   if (masked.code.length) findHidden(root as Node);
+
+  // CSS in the page, <style> blocks and style="", is checked as a .css file
+  // is (new in 0.16: anything that would be an error is a warning until 0.17).
+  // JSX writes style={{…}}, an object: that's code, not CSS.
+  const inlineCss = (css: string, at: number, attribute: boolean) => {
+    const starts = [0];
+    for (let i = 0; i < css.length; i++) if (css[i] === "\n") starts.push(i + 1);
+    // An attribute's declarations go in a rule of their own ("x{" adds no line).
+    for (const d of checkStylesheet(attribute ? `x{${css}}` : css, file, sys, sys.css)) {
+      const offset = at + (starts[(d.line ?? 1) - 1] ?? 0);
+      const placed = { ...d, ...where(offset) };
+      diagnostics.push(placed.severity === "error" ? { ...placed, severity: "warning", becomesError: "0.17" } : placed);
+    }
+    cssVars(css).forEach((v) => usage.vars.add(v));
+  };
+  const findCss = (n: Node) => {
+    if (!isElement(n)) {
+      if ("childNodes" in n) n.childNodes.forEach(findCss);
+      return;
+    }
+    const loc = n.sourceCodeLocation;
+    if (n.tagName === "style" && loc?.startTag && loc.endTag) {
+      const [s, e] = [loc.startTag.endOffset, loc.endTag.startOffset];
+      if (!isCode(s, e)) inlineCss(text.slice(s, e), s, false);
+    }
+    const style = format === "jsx" ? undefined : attr(n, "style");
+    const sLoc = loc?.attrs?.style;
+    if (style && style.name === "style" && sLoc && !isCodeAttr(n, style) && style.value.trim()) {
+      const open = text.indexOf(style.value, sLoc.startOffset);
+      if (open >= 0) inlineCss(style.value, open, true);
+    }
+    const kids = n.tagName === "template" && "content" in n ? (n as DefaultTreeAdapterMap["template"]).content.childNodes : n.childNodes;
+    kids.forEach(findCss);
+  };
+  findCss(root as Node);
+
   const INSIDE: ReadonlySet<Diagnostic["rule"]> = new Set(["names", "media", "links", "keyboard", "headings", "tables", "dialogs", "lang", "zoom"]);
   const out = (diagnostics as Array<Diagnostic & { offset?: number }>).map(({ offset, ...d }) => {
     if (d.severity !== "error" || offset === undefined) return d;

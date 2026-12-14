@@ -363,6 +363,8 @@ export interface System {
   components: Record<string, ComponentDef>;
   level: "AA" | "AAA";
   tapTarget: number;
+  /** rules.css: how your own CSS's off-system values are reported. */
+  css: "warning" | "error";
   radius: number;
   font?: string;
   /** Monospace font for code and the `mono` utility. */
@@ -695,6 +697,7 @@ export function buildSystem(
     },
     level: config.rules?.contrast ?? "AA",
     tapTarget: config.rules?.tapTarget ?? 44,
+    css: config.rules?.css ?? "warning",
     radius: config.brand.radius ?? DEFAULT_RADIUS,
     font: config.brand.font,
     mono: config.brand.mono,

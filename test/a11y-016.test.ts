@@ -124,3 +124,46 @@ describe("across files", () => {
     expect(agentScript(1)).toContain('document.querySelector("[headingoffset], [headingreset]") ? list.filter((r) => r.id !== "heading-order") : list');
   });
 });
+
+describe("CSS in the page", () => {
+  const src = [
+    `<!doctype html><html lang="en"><head><title>T</title>`,
+    `<style>`,
+    `  .a { color: #ff0000; }`,
+    `  .b {`,
+    `    min-width: 600px;`,
+    `  }`,
+    `  button:focus { outline: none }`,
+    `</style></head><body><main><h1>T</h1>`,
+    `<p style="color: red; width: 700px">x</p>`,
+    `<p style="padding: var(--k-space-16)">fine</p>`,
+    `</main></body></html>`,
+  ].join("\n");
+
+  test("<style> and style=\"\" get the .css checks, on their own lines; what would be an error waits for 0.17", () => {
+    const r = compile(config, [{ path: "page.html", source: src }]);
+    expect(r.diagnostics.map((d) => [d.line, d.rule, d.severity, d.becomesError, d.message.split(" — ")[0]!.split(":")[0]])).toEqual([
+      [7, "focus", "warning", "0.17", "outline"],
+      [5, "zoom", "warning", undefined, "min-width"],
+      [3, "css", "warning", undefined, "color"],
+      [9, "zoom", "warning", undefined, "width"],
+      [9, "css", "warning", undefined, "color"],
+    ]);
+    expect(r.ok).toBe(true);
+  });
+
+  test("rules.css: error makes them errors, as for .css files (after 0.17)", () => {
+    const r = compile({ ...config, rules: { css: "error" } }, [{ path: "page.html", source: `<p style="color: red">x</p>` }]);
+    expect(r.diagnostics.map((d) => [d.severity, d.becomesError])).toEqual([["warning", "0.17"]]);
+  });
+
+  test("a status role read in the page stays in the stylesheet", () => {
+    const r = compile(config, [{ path: "page.html", source: `<p style="background: var(--k-surface-warning)">x</p>` }]);
+    expect(r.css).toContain("--k-surface-warning: ");
+  });
+
+  test("bindings and JSX objects are code, not CSS", () => {
+    expect(compile(config, [{ path: "a.vue", source: `<template><p :style="{ color: c }" style="padding: var(--k-space-16)">x</p></template>` }]).diagnostics).toEqual([]);
+    expect(compile(config, [{ path: "a.jsx", source: `export const A = () => <p style={{ color: "red" }}>x</p>;` }]).diagnostics).toEqual([]);
+  });
+});
