@@ -1206,6 +1206,27 @@ export function compileHtml(
   /** Sticky headers seen by checkNames, for checkPage. */
   const stickyHeaders: Element[] = [];
 
+  /**
+   * How much headingoffset adds to a heading's level: the offsets on it and
+   * its ancestors, up to the first with headingreset (the HTML standard's
+   * computed heading offset). undefined when template code sets one.
+   */
+  const headingOffset = (el: Element): number | undefined => {
+    let offset = 0;
+    for (let e: Element | null = el; e; e = e.parentNode && isElement(e.parentNode) ? e.parentNode : null) {
+      const a = attr(e, "headingoffset");
+      if (a) {
+        if (isCodeAttr(e, a)) return undefined;
+        const n = /^[\t\n\f\r ]*(\d+)/.exec(a.value);
+        if (n) offset += Number(n[1]);
+      }
+      if (attr(e, "headingreset")) break;
+    }
+    return offset;
+  };
+  /** headingoffset only works in some browsers: said once a file. */
+  let offsetSaid = false;
+
   const checkNames = () => {
     let level = isDocument ? 0 : -1;
     const walk = (node: Node, inside?: Element) => {
@@ -1329,13 +1350,30 @@ export function compileHtml(
             fail("media", `<img> has no ${missing.join(" or ")}: the page jumps when it loads`, `width="…" height="…" (the file's size in px; s="ratio …" to show it in another shape)`);
           }
         }
+        // headingoffset raises the level of the headings inside it, so an
+        // embedded <h1> can be a level 3 (HTML, new in Firefox 162). Other
+        // browsers don't apply it yet, and read the <h1> as a level 1.
+        const offsetAttr = attr(el, "headingoffset") ?? attr(el, "headingreset");
+        if (offsetAttr && !offsetSaid) {
+          offsetSaid = true;
+          fail("headings", `${offsetAttr.name} only changes heading levels in Firefox so far: Chrome and Safari read each heading at its own tag's level`, `the level you mean in the tag (<h3>, not <h1> inside headingoffset="2"), and s="…" for its size`, "warning");
+        }
         const h = /^h([1-6])$/.exec(tag);
         if (h) {
-          const n = Number(h[1]);
-          if (level >= 0 && n > level + 1) {
-            fail("headings", level === 0 ? `the page starts at <${tag}>, not <h1>` : `<${tag}> after <h${level}> skips a level`, `<h${level + 1}>, and s="…" for its size`, "warning");
+          const offset = headingOffset(el);
+          const n = Math.min(9, Number(h[1]) + (offset ?? 0));
+          const name = (lvl: number) => (offsetSaid ? `level ${lvl}` : `<h${lvl}>`);
+          const shown = offset ? `<${tag}> (level ${n} with headingoffset)` : `<${tag}>`;
+          if (offset === undefined) {
+            // Template code sets the offset: the level is unknown from here on.
+            level = -1;
+          } else {
+            if (level >= 0 && n > level + 1) {
+              const want = level + 1 - offset;
+              fail("headings", level === 0 ? `the page starts at ${shown}, not ${name(1)}` : `${shown} after ${name(level)} skips a level`, `${want >= 1 ? `<h${want}>` : "a smaller headingoffset"}, and s="…" for its size`, "warning");
+            }
+            level = n;
           }
-          level = n;
           // An empty heading is still announced as one, with nothing to say
           // (WCAG 1.3.1, 2.4.6). A warning: a script may fill it in later.
           if (!hidden(el) && !named(el)) {
