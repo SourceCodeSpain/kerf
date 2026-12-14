@@ -208,7 +208,7 @@ describe("text and flex words", () => {
 
 describe("layout flags: screen and center", () => {
   test("take no value, become k-screen / k-center, and work as hand-written classes", () => {
-    const r = one(`<body s="screen center">\n<main class="k-center">x</main>\n<p s="screen 16">y</p>\n</body>`);
+    const r = one(`<!doctype html><body s="screen center">\n<main class="k-center">x</main>\n<p s="screen 16">y</p>\n</body>`);
     expect(r.html).toContain(`<body class="k-screen k-center">`);
     expect(r.diagnostics.map((d) => [d.line, d.message])).toEqual([
       [3, "16 — a number needs a property before it (pad, pad-x, pad-y, pad-t, pad-b, gap, stack, row, gap-x, gap-y, top, bottom, start, end, scroll-pad-t, max, height, min-height, grid, span, col-start, row-span, clamp, shadow, size, fit, delay, duration)"],
@@ -360,7 +360,7 @@ describe("component recipes in config", () => {
   test("every utility but menu, prose and visually-hidden works in a recipe", () => {
     const r = compile(
       { brand: { hue: 250 }, components: { thumb: { base: { ratio: "16:9", cover: true, round: "full", shadow: 2, "no-underline": true, hide: true } } } },
-      [{ path: "a.html", source: `<html lang="en"><img s="thumb" src="a.png" alt="A" width="16" height="9"></html>` }],
+      [{ path: "a.html", source: `<!doctype html><html lang="en"><img s="thumb" src="a.png" alt="A" width="16" height="9"></html>` }],
     );
     expect(r.diagnostics).toEqual([]);
     expect(r.css).toContain("aspect-ratio: 16 / 9;\n  object-fit: cover;");

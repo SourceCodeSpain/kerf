@@ -1,6 +1,8 @@
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { IncomingMessage } from "node:http";
 import type { Format } from "../compiler/formats.js";
+import { agentScript } from "../studio/agent.js";
 
 /**
  * Live reload for `kerf build --watch --live`: a small HTTP server that
@@ -50,20 +52,28 @@ export interface LiveServer {
  * Start the server on `port`, or the next free one (up to 10 tries); port 0
  * picks any free port.
  */
-export async function startLiveServer(port: number): Promise<LiveServer> {
+export interface LiveOptions {
+  /** Kerf Studio: pages also audit themselves and report to this server. */
+  studio?: boolean;
+  /** More routes (Studio's): return true when the request was answered. */
+  handle?: (req: IncomingMessage, res: ServerResponse, path: string) => boolean;
+}
+
+export async function startLiveServer(port: number, options: LiveOptions = {}): Promise<LiveServer> {
   const clients = new Set<ServerResponse>();
   let last: LiveMessage | undefined;
 
   const server: Server = createServer((req, res) => {
-    const path = (req.url ?? "").split("?")[0];
+    const path = (req.url ?? "").split("?")[0] ?? "";
     // Pages come from your own server (another origin): allow them.
-    res.setHeader("Access-Control-Allow-Origin", "*");
     if (path === "/__kerf/live.js") {
+      res.setHeader("Access-Control-Allow-Origin", "*");
       res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" });
-      res.end(clientScript(actual()));
+      res.end(clientScript(actual(), options.studio));
       return;
     }
     if (path === "/__kerf/events") {
+      res.setHeader("Access-Control-Allow-Origin", "*");
       res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", Connection: "keep-alive" });
       res.write("retry: 1000\n\n");
       // A page that loads while the build is broken still shows the errors.
@@ -72,6 +82,7 @@ export async function startLiveServer(port: number): Promise<LiveServer> {
       req.on("close", () => clients.delete(res));
       return;
     }
+    if (options.handle?.(req, res, path)) return;
     res.writeHead(404).end();
   });
   // Keep SSE connections from holding the process open after close().
@@ -120,7 +131,7 @@ export async function startLiveServer(port: number): Promise<LiveServer> {
 }
 
 /** The script pages load: listens for messages and acts on them. */
-function clientScript(port: number): string {
+function clientScript(port: number, studio = false): string {
   return `// Kerf live reload (kerf build --watch --live). Not in normal builds.
 (() => {
   if (window.__kerfLive) return;
@@ -176,7 +187,8 @@ function clientScript(port: number): string {
     else if (message.type === "reload") location.reload();
     else if (message.type === "errors") showErrors(message.lines);
     else if (message.type === "ok") hideErrors();
+    if (window.__kerfStudioAudit && (message.type === "css" || message.type === "ok")) setTimeout(window.__kerfStudioAudit, 300);
   });
-})();
+${studio ? agentScript(port) : ""}})();
 `;
 }
