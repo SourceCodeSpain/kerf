@@ -501,6 +501,9 @@ export function compileHtml(
 
   /** Menus (popover panels) and the buttons that open them, checked after the walk. */
   const menus: Array<{ id?: string; inlineAt?: string; at: Loc }> = [];
+  /** The first drifting strip in the file, and whether a drift-pause checkbox is there to stop it. */
+  let driftAt: Loc | undefined;
+  let driftPause = false;
   const openers: Array<{ target: string; action: string; hiddenAt: string[]; at: Loc }> = [];
   const isDisplay = (p: string) => (DISPLAY_PROPS as readonly string[]).includes(p);
 
@@ -720,6 +723,24 @@ export function compileHtml(
       else if (item.bp) atBreakpoints.push({ atom: item.atom, bp: item.bp });
       else atoms.set(item.atom.prop, item.atom);
     }
+    // Fixed widths wider than a 320px screen: zoomed in to 400%, a desktop
+    // window is that wide, and people scroll sideways for every line
+    // (WCAG 1.4.10). From a breakpoint up the screen is wider, so only base
+    // words count.
+    {
+      const cols = atoms.get("cols");
+      const fixed = cols?.prop === "cols"
+        ? cols.value.split(":").filter((t) => Number(t) > 12 && sys.widths.includes(Number(t))).reduce((sum, t) => sum + Number(t), 0)
+        : 0;
+      const size = atoms.get("size");
+      const zoomed = "zoomed in to 400% (a 320px wide screen), people scroll sideways to read";
+      if (fixed > 320 && cols?.prop === "cols") {
+        const bp = sys.breakpoints.find((b) => b.px >= fixed + 16) ?? sys.breakpoints[sys.breakpoints.length - 1];
+        diagnostics.push({ rule: "zoom", severity: "warning", ...where(line), message: `cols ${cols.value} has ${fixed}px of fixed columns at every width: ${zoomed}`, suggestion: bp ? `${bp.name}:cols ${cols.value}, one column below it` : `fr columns (cols 1:2) instead of fixed ones` });
+      } else if (size?.prop === "size" && size.value > 320) {
+        diagnostics.push({ rule: "zoom", severity: "warning", ...where(line), message: `size ${size.value} is wider than a 320px screen: ${zoomed}`, suggestion: `max ${size.value} ratio 1:1, which shrinks to fit` });
+      }
+    }
     // stack and row set the gap themselves, and their rule comes after gap's,
     // so a gap at the same breakpoint would be ignored.
     for (const [key, gap] of seen) {
@@ -849,6 +870,13 @@ export function compileHtml(
       }
     }
 
+    if (atoms.has("drift")) driftAt ??= line;
+    if (atoms.has("drift-pause")) {
+      driftPause = true;
+      if (!(el.tagName === "input" && attr(el, "type")?.value.toLowerCase() === "checkbox")) {
+        diagnostics.push({ rule: "syntax", severity: "warning", ...where(line), message: `drift-pause on <${el.tagName}>: only a checkbox's checked state stops the strips`, suggestion: `<label><input type="checkbox" s="drift-pause"> Pause</label>` });
+      }
+    }
     if (atoms.get("enter")?.value === "words") splitWords(el, line);
     // Each of these is an animation of its own: on one element, the later
     // one replaces the other.
@@ -1780,6 +1808,19 @@ export function compileHtml(
   checkIds();
   checkCommands();
   checkPage();
+
+  // A strip that drifts for more than 5 seconds needs a pause anyone can
+  // reach (WCAG 2.2.2): pointing at it or tabbing into it isn't open to
+  // everyone (touch, screen readers), and less motion is a setting few know.
+  if (driftAt && !driftPause) {
+    diagnostics.push({
+      rule: "timing",
+      severity: "warning",
+      ...where(driftAt),
+      message: "this strip drifts with no way to stop it but pointing at it: moving text distracts, and some people can't read beside it",
+      suggestion: `<label><input type="checkbox" s="drift-pause"> Pause the moving strip</label> near it`,
+    });
+  }
 
   // A whole page with tabs loads kerf.js, or its tabs never work. A module
   // script may import it (Vite, a bundler), so a page with one is left alone.

@@ -51,6 +51,8 @@ export const FLAGS = [
   // 0.13: overflow, text, motion and the URL's #target.
   "clip", "scroll-y", "nowrap", "tabular", "strike", "lift", "reveal", "until-target",
   "fixed", "upright", "drift", "reveal-open", "reveal-line", "parallax",
+  // 0.16: a checkbox that pauses the drifting strips (WCAG 2.2.2).
+  "drift-pause",
 ] as const;
 export type Flag = (typeof FLAGS)[number];
 export const isFlag = (p: string): p is Flag => (FLAGS as readonly string[]).includes(p);
@@ -86,7 +88,7 @@ export const MIN_PARALLAX = 2;
 export const MAX_PARALLAX = 16;
 export const DEFAULT_PARALLAX = 6;
 /** Motion and #target words: one look at every width, so no breakpoint prefix. */
-export const NO_BREAKPOINT = ["enter", "delay", "duration", "reveal", "reveal-open", "reveal-line", "parallax", "lift", "until-target", "drift"] as const;
+export const NO_BREAKPOINT = ["enter", "delay", "duration", "reveal", "reveal-open", "reveal-line", "parallax", "lift", "until-target", "drift", "drift-pause"] as const;
 export type NumberProp = (typeof NUMBER_PROPS)[number];
 
 /** Words that set display: on a menu they only belong at a breakpoint. */
@@ -262,6 +264,7 @@ export const PROPS: readonly Prop[] = [
   "reveal-line",
   "parallax",
   "drift",
+  "drift-pause",
   "until-target",
   "show",
   "hide",

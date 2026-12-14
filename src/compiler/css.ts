@@ -1,4 +1,5 @@
-import { ON_DEMAND_ROLES, canShade, resolveColor, stateRef, type Mode } from "../theme/index.js";
+import { ON_DEMAND_ROLES, canShade, resolveColor, stateRef, type Mode, type ResolvedColor } from "../theme/index.js";
+import { contrastRatio } from "../color/index.js";
 import type { ComponentProps, FontDef } from "../config/index.js";
 import { has } from "../util.js";
 import { atomClass } from "./items.js";
@@ -224,6 +225,7 @@ export function atomDeclarations(a: Atom, sys: System): string[] {
     case "reveal-line":
     case "parallax":
     case "drift":
+    case "drift-pause":
     case "until-target":
       return [];
     case "delay":
@@ -533,6 +535,33 @@ function rootVariables(mode: Mode, sys: System, shades: Map<string, Set<number>>
   return vars;
 }
 
+/**
+ * For people who ask their system for more contrast (prefers-contrast: more):
+ * text roles move to 7:1 on the page's surfaces (AAA) and the border role to
+ * 3:1, each to the nearest shade further from the page that gets there.
+ * Roles that already do are left as they are.
+ */
+function moreContrastVariables(mode: Mode, sys: System): string[] {
+  const roles = sys.theme.roles;
+  const surfaces = ["surface", "surface-raised"].filter((r) => has(roles, r)).map((r) => roles[r]![mode].oklch);
+  if (!surfaces.length) return [];
+  const ratio = (c: ResolvedColor) => Math.min(...surfaces.map((s) => contrastRatio(c.oklch, s)));
+  const out: string[] = [];
+  for (const [name, c] of Object.entries(roles)) {
+    const target = /^text(-|$)/.test(name) ? 7 : name === "border" ? 3 : 0;
+    if (!target || ratio(c[mode]) >= target) continue;
+    let best: ResolvedColor | undefined;
+    for (let n = 1; n < 11; n++) {
+      const ref = stateRef(c[mode].ref, mode, n);
+      if (!ref) break;
+      best = resolveColor(ref, sys.theme.palettes);
+      if (ratio(best) >= target) break;
+    }
+    if (best && best.css !== c[mode].css) out.push(`--k-${name}: ${best.css}`);
+  }
+  return out;
+}
+
 function componentRules(name: string, variant: string | undefined, sys: System): string[] {
   const def = sys.components[name]!;
   const props = (variant ? def.variants?.[variant] : def.base) ?? {};
@@ -559,6 +588,12 @@ function componentRules(name: string, variant: string | undefined, sys: System):
         ]
       : [];
   const out = [rule(selector, [...reset, ...propsDeclarations(props, sys)])];
+  // In forced colours (Windows contrast themes) backgrounds go: a recipe
+  // drawn by its background alone would be bare text. A border shows its
+  // edge there, and only there (WCAG 1.4.11).
+  if (def.interactive && !variant && !props.border) {
+    out.push(`@media (forced-colors: active) {\n${rule(selector, ["border: 1px solid ButtonText"]).replace(/^/gm, "  ")}\n}`);
+  }
   if (def.interactive) {
     const n = def.hover ?? 1;
     if (props.bg && canShade(sys.theme.roles[props.bg]!.light.ref)) {
@@ -628,6 +663,8 @@ function fieldRules(sys: System): string[] {
       // Twice as thick, without moving the layout: not colour alone (WCAG 1.4.1).
       `box-shadow: inset 0 0 0 1px ${role("text-danger", "currentColor")}`,
     ]),
+    // Forced colours drop the shadow and the red: a thicker border is what's left to tell it apart.
+    `@media (forced-colors: active) {\n${rule(':where(input, select, textarea)[aria-invalid="true"]', ["border-width: 3px"]).replace(/^/gm, "  ")}\n}`,
     rule(":where(input[type=checkbox], input[type=radio])", [
       `accent-color: ${ring}`,
       `width: ${rem(20)}`,
@@ -716,6 +753,12 @@ function tabsRules(sys: System, ring: string): string[] {
       "cursor: pointer",
     ]),
     rule(`${t}[aria-selected="true"]`, ["border-bottom-color: currentColor"]),
+    // Forced colours paint every border, the transparent ones too: only the
+    // selected tab keeps its line.
+    `@media (forced-colors: active) {\n${[
+      rule(t, ["border-bottom-style: none", "padding-bottom: calc(var(--k-space-8) + 3px)"]),
+      rule(`${t}[aria-selected="true"]`, ["border-bottom-style: solid", "border-bottom-color: CanvasText", "padding-bottom: var(--k-space-8)"]),
+    ].join("\n").replace(/^/gm, "  ")}\n}`,
     rule(`${t}:focus-visible, :where(.k-tabs > [role="tabpanel"]):focus-visible`, [`outline: 2px solid ${ring}`, "outline-offset: 2px"]),
   ];
 }
@@ -946,6 +989,12 @@ function motionRules(usage: Usage): string[] {
     // Its scroll box clips while it drifts; with less motion it stands still,
     // and the box scrolls so the strip can be swiped through.
     moving.push(rule(".k-scroll:has(> .k-drift)", ["overflow-x: hidden"]));
+    if (used("k-drift-pause")) {
+      // A checkbox anyone can reach stops every strip on the page (WCAG 2.2.2),
+      // and their boxes scroll, as they do with less motion.
+      moving.push(rule(":root:has(.k-drift-pause:checked) .k-drift", ["animation-play-state: paused"]));
+      moving.push(rule(":root:has(.k-drift-pause:checked) .k-scroll:has(> .k-drift)", ["overflow-x: auto"]));
+    }
   }
   if (used("k-enter-draw")) {
     // An SVG line with pathLength="1": the dash is the whole line, and it slides in.
@@ -997,6 +1046,18 @@ function ratioOrder(value: string): number {
   return Math.round(10000 - Math.min(9999, (w / h) * 1000));
 }
 
+/** The more-contrast colours, light and dark, in the same places as the theme's own. */
+function moreContrastRules(sys: System): string[] {
+  const light = moreContrastVariables("light", sys);
+  const dark = moreContrastVariables("dark", sys);
+  const inner = [
+    light.length ? rule(":root", light) : "",
+    dark.length ? `@media (prefers-color-scheme: dark) {\n${rule(':root:not([data-theme="light"])', dark).replace(/^/gm, "  ")}\n}` : "",
+    dark.length ? rule(':root[data-theme="dark"]', dark) : "",
+  ].filter(Boolean);
+  return inner.length ? [`@media (prefers-contrast: more) {\n${inner.join("\n").replace(/^/gm, "  ")}\n}`] : [];
+}
+
 export function buildCss(usage: Usage, sys: System): string {
   const usesProse = usage.atoms.has("k-prose");
   const ring = has(sys.theme.roles, "focus") ? "var(--k-focus)" : has(sys.theme.roles, "accent") ? "var(--k-accent)" : "var(--k-text)";
@@ -1020,6 +1081,7 @@ export function buildCss(usage: Usage, sys: System): string {
     // Auto Dark Theme do to light pages, with colours Kerf hasn't checked.
     rule(':root[data-theme="light"]', ["color-scheme: light only"]),
     rule(':root[data-theme="dark"]', ["color-scheme: dark", ...dark]),
+    ...moreContrastRules(sys),
     rule(":where(*, ::before, ::after)", ["box-sizing: border-box"]),
     // hidden hides, even on an element whose s= gives it a layout (stack,
     // row, grid set display, which would otherwise win over the browser's).
