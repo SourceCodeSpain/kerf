@@ -126,3 +126,32 @@ jobs:
         run: >
           gh release create "$GITHUB_REF_NAME" assets/*
           --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+
+  # winget: a pull request to microsoft/winget-pkgs for the new version, from
+  # the maintainer's fork. Needs the WINGET_TOKEN secret (a classic token with
+  # public_repo, from the account that owns the fork), and SourceCode.Kerf
+  # already in winget-pkgs: until both, it says so and stops.
+  winget:
+    needs: github-release
+    runs-on: ubuntu-latest
+    env:
+      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+      KOMAC: "2.17.2"
+      KOMAC_SHA256: b03b020eec98acfb0b53e284a6e21815b884be33de6785b97e7a120f0e748966
+    steps:
+      - name: Update SourceCode.Kerf
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$WINGET_TOKEN" ]; then echo "::notice::No WINGET_TOKEN secret: winget not updated"; exit 0; fi
+          if ! gh api repos/microsoft/winget-pkgs/contents/manifests/s/SourceCode/Kerf --silent 2>/dev/null; then
+            echo "::notice::SourceCode.Kerf isn't in winget-pkgs yet (the first submission waits for a moderator): winget not updated"; exit 0
+          fi
+          version="${GITHUB_REF_NAME#v}"
+          curl -fsSLO "https://github.com/russellbanks/Komac/releases/download/v$KOMAC/komac-$KOMAC-x86_64-unknown-linux-gnu.tar.gz"
+          echo "$KOMAC_SHA256  komac-$KOMAC-x86_64-unknown-linux-gnu.tar.gz" | sha256sum -c -
+          tar xzf "komac-$KOMAC-x86_64-unknown-linux-gnu.tar.gz" komac
+          GITHUB_TOKEN="$WINGET_TOKEN" ./komac update SourceCode.Kerf --version "$version" \
+            --urls "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/kerf-windows-x64.zip" \
+            --release-notes-url "https://github.com/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME" \
+            --submit
