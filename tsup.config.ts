@@ -22,6 +22,8 @@ export default defineConfig([
     dts: true,
     target: "node20",
     splitting: false,
+    // parse5 and entities ship ESM only: bundle them so require() works on every Node 20.
+    noExternal: ["parse5", "entities"],
     // require() gives the function itself, as Next.js and PostCSS expect.
     footer: ({ format }) =>
       format === "cjs" ? { js: "module.exports = Object.assign(module.exports.default, module.exports);" } : {},
