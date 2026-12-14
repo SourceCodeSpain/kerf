@@ -108,3 +108,19 @@ describe("Studio: text spacing (WCAG 1.4.12)", () => {
     expect(script).toContain("...textSpacing()");
   });
 });
+
+describe("across files", () => {
+  test("a drift-pause in another file of the build (a layout) counts", () => {
+    const strip = `<div s="row 16 drift"><span>A</span><span aria-hidden="true">A</span></div>`;
+    const r = compile(config, [
+      { path: "strip.html", source: strip },
+      { path: "layout.html", source: `<label><input type="checkbox" s="drift-pause"> Pause</label>` },
+    ]);
+    expect(r.diagnostics.filter((d) => d.rule === "timing")).toEqual([]);
+    expect(compile(config, [{ path: "strip.html", source: strip }]).diagnostics.filter((d) => d.rule === "timing")).toHaveLength(1);
+  });
+
+  test("Studio leaves heading order to Kerf on a page with headingoffset", () => {
+    expect(agentScript(1)).toContain('document.querySelector("[headingoffset], [headingreset]") ? list.filter((r) => r.id !== "heading-order") : list');
+  });
+});

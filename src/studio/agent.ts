@@ -131,6 +131,12 @@ export function agentScript(port: number): string {
     }] : [];
   };
 
+  // axe counts heading levels by tag alone; headingoffset (HTML, Firefox so
+  // far) changes them, and Kerf's own check counts it. Under one, axe's
+  // heading-order would be wrong for every heading after one: on such a page
+  // the order is Kerf's to check.
+  const withOffsets = (list) => document.querySelector("[headingoffset], [headingreset]") ? list.filter((r) => r.id !== "heading-order") : list;
+
   const audit = async () => {
     if (running) { again = true; return; }
     running = true;
@@ -145,7 +151,7 @@ export function agentScript(port: number): string {
       const files = [...new Set([...document.querySelectorAll("[data-kerf-src]")].map((e) => e.getAttribute("data-kerf-src").replace(/:\\d+$/, "")))];
       const report = {
         url: location.href, title: document.title, width: innerWidth, axe: window.axe.version,
-        violations: [...shape(result.violations), ...textSpacing()], incomplete: shape(result.incomplete), files,
+        violations: [...shape(withOffsets(result.violations)), ...textSpacing()], incomplete: shape(withOffsets(result.incomplete)), files,
       };
       // text/plain: a simple request, with no preflight to another port.
       await fetch(studio + "/__kerf/report", { method: "POST", body: JSON.stringify(report), headers: { "Content-Type": "text/plain" }, keepalive: false });

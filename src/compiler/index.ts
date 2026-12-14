@@ -2,7 +2,7 @@ import type { KerfConfig } from "../config/index.js";
 import type { Diagnostic } from "../diagnostics.js";
 import { buildCss, cssVars, emptyUsage } from "./css.js";
 import { formatOf, formatOfSource } from "./formats.js";
-import { compileHtml, type CompileOptions, type Locate } from "./html.js";
+import { DRIFT_UNPAUSED, compileHtml, type CompileOptions, type Locate } from "./html.js";
 import { buildSystem } from "./system.js";
 import { checkStylesheet } from "./stylesheet.js";
 
@@ -57,10 +57,12 @@ export function compile(
     diagnostics.push(...checkStylesheet(s.source, s.path, system, config.rules?.css ?? "warning"));
     cssVars(s.source).forEach((v) => usage.vars.add(v));
   }
+  // The pause for a page's drifting strips can be in its layout or another component.
+  const paused = usage.atoms.has("k-drift-pause");
   return {
     files: out,
     css: buildCss(usage, system),
-    diagnostics: unique(diagnostics),
+    diagnostics: unique(paused ? diagnostics.filter((d) => d.message !== DRIFT_UNPAUSED) : diagnostics),
     ok: !diagnostics.some((d) => d.severity === "error"),
   };
 }

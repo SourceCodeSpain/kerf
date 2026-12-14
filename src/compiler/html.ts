@@ -56,6 +56,9 @@ interface Edit {
 
 const isElement = (n: Node): n is Element => "tagName" in n;
 
+/** A drifting strip with no drift-pause in its file; compile() drops it when another file of the build has one (a layout, say). */
+export const DRIFT_UNPAUSED = "this strip drifts with no way to stop it but pointing at it: moving text distracts, and some people can't read beside it";
+
 /** Input types that are buttons or hidden: named by their value, or not shown. */
 const NOT_FIELDS = new Set(["hidden", "submit", "button", "reset", "image"]);
 
@@ -1817,7 +1820,7 @@ export function compileHtml(
       rule: "timing",
       severity: "warning",
       ...where(driftAt),
-      message: "this strip drifts with no way to stop it but pointing at it: moving text distracts, and some people can't read beside it",
+      message: DRIFT_UNPAUSED,
       suggestion: `<label><input type="checkbox" s="drift-pause"> Pause the moving strip</label> near it`,
     });
   }
