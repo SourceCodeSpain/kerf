@@ -185,6 +185,7 @@ const FLAG_DETAIL: Record<string, string> = {
   fixed: "pinned to the screen (top, bottom, start, end)",
   upright: "not italic",
   drift: "a strip that drifts sideways in a loop (put its content in twice)",
+  "drift-pause": "on a checkbox: checked, every drifting strip on the page stops",
   "reveal-open": "a picture that opens as it scrolls into view (written reveal open)",
   "reveal-line": "a ruled row: the rule draws across, then its text (written reveal line)",
   parallax: "a picture in a clip frame moves slower than the page; parallax 12 moves it further (% of its height, 2 to 16, default 6)",

@@ -67,6 +67,33 @@ describe("headings", () => {
     expect(one(`<h3>Card</h3><h5>Detail</h5>`).found).toEqual([[1, "headings", "warning", "<h5> after <h3> skips a level"]]);
   });
 
+  test("headingoffset raises the level of the headings inside it", () => {
+    const said = [2, "headings", "warning", "headingoffset only changes heading levels in Firefox so far: Chrome and Safari read each heading at its own tag's level"];
+    // The HTML standard's own example: h1, then h1 at 2, then h1 at 3, and a reset back to 1.
+    const fine = one(
+      `<!doctype html><html lang="en"><body><main>\n<h1>One</h1><article headingoffset="1">\n<h1>Two</h1><section headingoffset="1"><h1>Three</h1>` +
+        `<aside headingreset><h1>One again</h1></aside></section></article></main></body></html>`,
+    );
+    expect(fine.found).toEqual([[2, "headings", "warning", "headingoffset only changes heading levels in Firefox so far: Chrome and Safari read each heading at its own tag's level"]]);
+    // An <h1> two levels down skips one.
+    const skip = one(`<!doctype html><html lang="en"><body><main>\n<h1>One</h1><section headingoffset="2">\n<h1>Three</h1></section></main></body></html>`);
+    expect(skip.found).toEqual([said, [3, "headings", "warning", "<h1> (level 3 with headingoffset) after level 1 skips a level"]]);
+    expect(skip.diagnostics[1]!.suggestion).toMatch(/^a smaller headingoffset/);
+    // Said once a file, and an offset from template code leaves the levels unknown.
+    const code = one(`<h2>A</h2><div headingoffset="{{ depth }}"><h1>B</h1></div><h5>C</h5>`, "page.njk");
+    expect(code.found.filter((f) => String(f[3]).includes("skips"))).toEqual([]);
+  });
+
+  test("a <select> start tag inside a <select> still closes it", () => {
+    // The second <select> closes the first and is dropped, in browsers and in
+    // parse5 (the HTML standard's edit of 2026-12-03 is editorial), so the
+    // </select> after it closes nothing.
+    const r = compile(config, [{ path: "page.html", source: `<!doctype html><html lang="en"><body><label>A <select><option>1<select></select></label></body></html>` }]);
+    expect(r.diagnostics.filter((d) => d.rule === "html").map((d) => d.message)).toContain(
+      "</select> doesn't close anything open here: the browser ignores it, so the elements around it may not end where you meant",
+    );
+  });
+
   test("an empty heading is a warning", () => {
     const empty = (tag: string) => [1, "headings", "warning", `<${tag}> is empty: a screen reader announces a heading with nothing in it`];
     expect(one(`<h2></h2>`).found).toEqual([empty("h2")]);

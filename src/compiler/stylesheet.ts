@@ -198,6 +198,42 @@ function focusRings(text: string, source: string, ignored: Set<number>): Array<{
   return out;
 }
 
+/**
+ * Widths that can't shrink below 320px: min-width, or a width with no
+ * max-width beside it, outside any @media or @container for wider screens.
+ * Zoomed in to 400%, a desktop window is 320px wide, and people scroll
+ * sideways for every line (WCAG 1.4.10).
+ */
+function tooWide(text: string, source: string, ignored: Set<number>): Array<{ line: number; decl: string; px: number }> {
+  const lineAt = (i: number) => source.slice(0, i).split("\n").length;
+  const out: Array<{ line: number; decl: string; px: number }> = [];
+  const open: Array<{ at: number; head: string }> = [];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "{") {
+      const from = Math.max(text.lastIndexOf("{", i - 1), text.lastIndexOf("}", i - 1), text.lastIndexOf(";", i - 1)) + 1;
+      open.push({ at: i, head: text.slice(from, i).trim() });
+    } else if (text[i] === "}") {
+      const b = open.pop();
+      if (!b || b.head.startsWith("@")) continue;
+      const body = text.slice(b.at + 1, i);
+      if (/[{}]/.test(body)) continue;
+      if (open.some((o) => /^@(media|container)\b[^{]*(min-width|width\s*>)/i.test(o.head))) continue;
+      const ds = [...body.matchAll(/([a-zA-Z-]+)\s*:\s*([^;]*)/g)].map((m) => ({ prop: m[1]!.toLowerCase(), value: m[2]!.replace(/\s*!important\s*$/i, "").trim(), at: b.at + 1 + m.index! }));
+      const capped = ds.some((d) => d.prop === "max-width" || d.prop === "max-inline-size");
+      for (const d of ds) {
+        const min = d.prop === "min-width" || d.prop === "min-inline-size";
+        if (!min && !((d.prop === "width" || d.prop === "inline-size") && !capped)) continue;
+        const m = LENGTH.exec(d.value);
+        if (!m || m[0].length !== d.value.length) continue;
+        const n = px(m);
+        const line = lineAt(d.at);
+        if (n > 320 && !ignored.has(line)) out.push({ line, decl: `${d.prop}: ${d.value}`, px: n });
+      }
+    }
+  }
+  return out;
+}
+
 export function checkStylesheet(source: string, file: string, sys: System, severity: Diagnostic["severity"] = "warning"): Diagnostic[] {
   const { decls, ignored, text } = declarations(source);
   const out: Diagnostic[] = [];
@@ -209,6 +245,16 @@ export function checkStylesheet(source: string, file: string, sys: System, sever
       line: f.line,
       message: `${f.decl} on ${f.selector} with nothing in its place: keyboard users can't see where they are`,
       suggestion: `deleting it (Kerf draws a focus ring), or a :focus-visible rule with an outline`,
+    });
+  }
+  for (const w of tooWide(text, source, ignored)) {
+    out.push({
+      rule: "zoom",
+      severity: "warning",
+      file,
+      line: w.line,
+      message: `${w.decl} is wider than a 320px screen: zoomed in to 400%, people scroll sideways to read`,
+      suggestion: w.decl.startsWith("min") ? `min-width: min(${fmt(w.px)}px, 100%)` : `max-width: 100% beside it`,
     });
   }
   const report = (d: Declaration, message: string, suggestion?: string) =>

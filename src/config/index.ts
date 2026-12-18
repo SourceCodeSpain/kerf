@@ -257,6 +257,20 @@ export interface KerfConfig {
   };
   components?: Record<string, ComponentDef>;
   /**
+   * Class names Kerf can't see whole, because code puts them together at
+   * runtime ("k-text-" + status) or a CMS or database supplies them: their
+   * CSS is written anyway. `keep: ["k-text-success", "k-text-danger"]`; the
+   * k- can be left off.
+   */
+  keep?: string[];
+  /**
+   * Put Kerf's CSS in cascade layers: kerf.base, kerf.components and
+   * kerf.utilities (true), or the same under a name of your own ("kerf"
+   * by default). CSS outside a layer, yours, a theme's or a plugin's, then
+   * wins over Kerf's whatever order the stylesheets load in.
+   */
+  layer?: boolean | string;
+  /**
    * Mobile-first breakpoints, min-width in px (default sm 640, md 768,
    * lg 1024, xl 1280). Used as prefixes in s=: "stack 16 md:row 24".
    */

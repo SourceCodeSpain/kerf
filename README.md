@@ -24,7 +24,7 @@ It checks the work as it goes, with the file, the line and a fix:
 
 - **Your scale:** spacing, type and colours that aren't in your system.
 - **Contrast:** WCAG contrast against the background each element actually sits on, in light and dark mode.
-- **Tap targets:** buttons and other controls below 44px.
+- **Tap targets:** buttons and other controls below 44px, the WCAG 2.5.5 (AAA) size. AA (2.5.8) asks for 24px: set `rules.tapTarget: 24` to check that instead.
 - **Names and labels:** form fields without labels, images without alt, links and buttons with no name, `<iframe>`s without a title.
 - **ARIA and the keyboard:** misspelled roles and `aria-*` attributes, controls inside `aria-hidden`, `role="button"` the keyboard can't reach, `tabindex` above 0, `outline: none` with no focus ring.
 - **The page:** missing `lang` or `<title>`, blocked zoom, duplicate ids, sound that plays on its own, `<meta http-equiv="refresh">` timers.
@@ -37,6 +37,12 @@ A check that's new in a release reports a warning first, saying when it becomes 
 
 ```
 ! src/index.html:6  role="buton" isn't a role: the browser ignores it (an error from 0.13) → try role="button"
+```
+
+When a check is wrong about an element, or the markup isn't yours to change (a third-party embed), `kerf-ignore` turns that check off for the element and what's in it. It has to name the check and say why, and `kerf check` and Studio list every one:
+
+```html
+<div kerf-ignore="contrast: the client's brand red, approved in March">…</div>
 ```
 
 ## Start

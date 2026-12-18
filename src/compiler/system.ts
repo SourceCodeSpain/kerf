@@ -51,6 +51,8 @@ export const FLAGS = [
   // 0.13: overflow, text, motion and the URL's #target.
   "clip", "scroll-y", "nowrap", "tabular", "strike", "lift", "reveal", "until-target",
   "fixed", "upright", "drift", "reveal-open", "reveal-line", "parallax",
+  // 0.16: a checkbox that pauses the drifting strips (WCAG 2.2.2).
+  "drift-pause",
 ] as const;
 export type Flag = (typeof FLAGS)[number];
 export const isFlag = (p: string): p is Flag => (FLAGS as readonly string[]).includes(p);
@@ -86,7 +88,7 @@ export const MIN_PARALLAX = 2;
 export const MAX_PARALLAX = 16;
 export const DEFAULT_PARALLAX = 6;
 /** Motion and #target words: one look at every width, so no breakpoint prefix. */
-export const NO_BREAKPOINT = ["enter", "delay", "duration", "reveal", "reveal-open", "reveal-line", "parallax", "lift", "until-target", "drift"] as const;
+export const NO_BREAKPOINT = ["enter", "delay", "duration", "reveal", "reveal-open", "reveal-line", "parallax", "lift", "until-target", "drift", "drift-pause"] as const;
 export type NumberProp = (typeof NUMBER_PROPS)[number];
 
 /** Words that set display: on a menu they only belong at a breakpoint. */
@@ -262,6 +264,7 @@ export const PROPS: readonly Prop[] = [
   "reveal-line",
   "parallax",
   "drift",
+  "drift-pause",
   "until-target",
   "show",
   "hide",
@@ -360,6 +363,8 @@ export interface System {
   components: Record<string, ComponentDef>;
   level: "AA" | "AAA";
   tapTarget: number;
+  /** rules.css: how your own CSS's off-system values are reported. */
+  css: "warning" | "error";
   radius: number;
   font?: string;
   /** Monospace font for code and the `mono` utility. */
@@ -370,6 +375,8 @@ export interface System {
   breakpoints: Breakpoint[];
   /** Allowed max widths in px, for `max N`. */
   widths: number[];
+  /** config.layer: the cascade layer Kerf's CSS goes in ("kerf"), or none. */
+  layer?: string;
 }
 
 export interface Breakpoint {
@@ -692,6 +699,7 @@ export function buildSystem(
     },
     level: config.rules?.contrast ?? "AA",
     tapTarget: config.rules?.tapTarget ?? 44,
+    css: config.rules?.css ?? "warning",
     radius: config.brand.radius ?? DEFAULT_RADIUS,
     font: config.brand.font,
     mono: config.brand.mono,
@@ -700,6 +708,7 @@ export function buildSystem(
       .map(([name, px]) => ({ name, px }))
       .sort((a, b) => a.px - b.px),
     widths: config.widths ?? DEFAULT_WIDTHS,
+    layer: config.layer === true ? "kerf" : typeof config.layer === "string" ? config.layer : undefined,
   };
 
   for (const w of system.widths) {
@@ -788,6 +797,12 @@ export function buildSystem(
   }
   if (rules.tapTarget !== undefined && !(Number.isFinite(rules.tapTarget) && rules.tapTarget > 0)) {
     diagnostics.push(err(`rules.tapTarget — must be a height in px greater than 0, got ${json(rules.tapTarget)}`, "44"));
+  }
+  if (config.layer !== undefined && typeof config.layer !== "boolean" && !(typeof config.layer === "string" && /^[a-zA-Z_][\w-]*(\.[a-zA-Z_][\w-]*)*$/.test(config.layer))) {
+    diagnostics.push(err(`layer — true, false, or a layer name such as "kerf" or "vendor.kerf", got ${json(config.layer)}`, "true"));
+  }
+  if (config.keep !== undefined && !(Array.isArray(config.keep) && config.keep.every((k) => typeof k === "string"))) {
+    diagnostics.push(err(`keep — a list of class names, such as ["k-text-success", "k-text-danger"], got ${json(config.keep)}`));
   }
   if (rules.css !== undefined && rules.css !== "warning" && rules.css !== "error") {
     diagnostics.push(err(`rules.css — "warning" or "error", got ${json(rules.css)}`));

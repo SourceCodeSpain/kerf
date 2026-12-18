@@ -6,8 +6,9 @@ const one = (source: string, stylesheets: Array<{ path: string; source: string }
   const r = compile(c, [{ path: "page.html", source }], "kerf.config.js", stylesheets);
   return { ...r, found: r.diagnostics.map((d) => [d.line, d.rule, d.severity, d.message]) };
 };
-/** How many times a custom property is declared: light, dark (system) and dark (data-theme). */
-const declared = (css: string, name: string) => css.match(new RegExp(`^ *--k-${name}: `, "gm"))?.length ?? 0;
+/** How many times a custom property is declared: light, dark (system) and dark (data-theme), leaving out the more-contrast colours. */
+const declared = (css: string, name: string) =>
+  css.replace(/^@media \(prefers-contrast: more\) \{[\s\S]*?^\}$/m, "").match(new RegExp(`^ *--k-${name}: `, "gm"))?.length ?? 0;
 
 describe("status colours", () => {
   test("every status has a text and a surface role that pass AA in light and dark, for any brand hue", () => {

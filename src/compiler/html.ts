@@ -2,7 +2,7 @@ import { parse, parseFragment, type DefaultTreeAdapterMap, type ParserError } fr
 import { checkPair, checkTapTarget } from "../check/index.js";
 import { closest, has } from "../util.js";
 import { ARIA_ATTRS, AUTOCOMPLETE_TOKENS, ROLES, UNNAMED_ELEMENTS, WIDGET_ROLES, badAutocomplete, badLang } from "./aria.js";
-import type { Diagnostic } from "../diagnostics.js";
+import type { Diagnostic, Rule } from "../diagnostics.js";
 
 /**
  * Checks new in this release report warnings, which become errors in the
@@ -13,7 +13,8 @@ import type { Diagnostic } from "../diagnostics.js";
 const STRICT_FROM: string | null = null;
 /** A new check's error, as a warning until STRICT_FROM. */
 const soon = (d: Diagnostic): Diagnostic => (STRICT_FROM && d.severity === "error" ? { ...d, severity: "warning", becomesError: STRICT_FROM } : d);
-import { useAtom, useListLayout, type Usage } from "./css.js";
+import { cssVars, useAtom, useListLayout, type Usage } from "./css.js";
+import { checkStylesheet } from "./stylesheet.js";
 import { BRACE_ATTRS, maskTemplate, type Format } from "./formats.js";
 import { atomClass, itemClasses, parseClasses, parseS, type Item } from "./items.js";
 import { DISPLAY_PROPS, MAX_WORDS, WEIGHTS, componentProps, isFlag, isLargeText, lineHeightFor, type Atom, type Problem, type System } from "./system.js";
@@ -55,6 +56,9 @@ interface Edit {
 }
 
 const isElement = (n: Node): n is Element => "tagName" in n;
+
+/** A drifting strip with no drift-pause in its file; compile() drops it when another file of the build has one (a layout, say). */
+export const DRIFT_UNPAUSED = "this strip drifts with no way to stop it but pointing at it: moving text distracts, and some people can't read beside it";
 
 /** Input types that are buttons or hidden: named by their value, or not shown. */
 const NOT_FIELDS = new Set(["hidden", "submit", "button", "reset", "image"]);
@@ -129,6 +133,29 @@ const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input"
 
 /** k- class names inside template code: k-hide, k-md-pad-16, k-button--primary. */
 const CODE_CLASS = /(?<![\w-])k-[a-z0-9]+(?:-[a-z0-9]+)*(?:--[a-z0-9-]+)?/g;
+/** The start of a k- name that ends in a dash: "k-text-", "k-button--". */
+const BUILT_CLASS = /(?<![\w-])k-(?:[a-z0-9]+-)+-?(?![\w-])/g;
+/** What follows it in code when the rest is added on: a closing quote and + or . (PHP), or ${ in a template string. */
+const BUILT_AFTER = /^(["'`]\s*[+.]|\$\{)/;
+
+/**
+ * Use one k- class name found outside s= (in code, a block's settings, or
+ * config.keep): its CSS goes in the stylesheet. Returns what's wrong with it.
+ */
+export function useClassName(name: string, sys: System, usage: Usage): Problem[] {
+  const r = parseClasses(name, sys, { partial: true });
+  for (const item of r.items) {
+    if (item.kind === "atom") {
+      useAtom(usage, item.atom, item.bp, item.state);
+      useListLayout(usage, item.atom, item.bp, item.state);
+    } else {
+      const set = usage.components.get(item.name) ?? new Set();
+      item.variants.forEach((v) => set.add(v));
+      usage.components.set(item.name, set);
+    }
+  }
+  return r.problems;
+}
 
 export interface CompileOptions {
   /**
@@ -142,6 +169,41 @@ export interface CompileOptions {
 export interface HtmlResult {
   html: string;
   diagnostics: Diagnostic[];
+  /** kerf-ignore attributes, with how many problems each left out. */
+  ignored: Ignored[];
+}
+
+/** A kerf-ignore in the markup: the checks it names, why, and how many problems it left out. */
+export interface Ignored {
+  file?: string;
+  line?: number;
+  rules: Rule[];
+  reason: string;
+  count: number;
+}
+
+const IGNORE_ATTR = "kerf-ignore";
+const IGNORE_EXAMPLE = `kerf-ignore="contrast: the client's brand red, approved in March"`;
+/** Checks a kerf-ignore can name: the ones about the page. A typo in s= or the config isn't a check to turn off. */
+export const IGNORABLE: readonly Rule[] = [
+  "contrast", "aria", "lists", "timing", "tap-target", "forms", "names", "headings", "lang", "media", "links",
+  "menus", "dialogs", "css", "ids", "zoom", "focus", "landmarks", "keyboard", "tables", "tabs", "html", "classes",
+];
+
+/** "contrast, tap-target: why" → the checks and the reason, or what's wrong with it. */
+export function parseIgnore(value: string): { rules: Rule[]; reason: string } | { problem: string } {
+  const colon = value.indexOf(":");
+  const names = (colon < 0 ? value : value.slice(0, colon)).split(/[\s,]+/).filter(Boolean);
+  const reason = colon < 0 ? "" : value.slice(colon + 1).trim();
+  if (!names.length) return { problem: "names no check: say which, then why" };
+  for (const n of names) {
+    if (!(IGNORABLE as readonly string[]).includes(n)) {
+      const near = closest(n, IGNORABLE);
+      return { problem: `names "${n}", which isn't a check it can turn off${near ? ` (did you mean ${near}?)` : ""}`, };
+    }
+  }
+  if (!reason) return { problem: "gives no reason: after the check, a colon and why it's safe to leave" };
+  return { rules: names as Rule[], reason };
 }
 
 /** Where an offset in the compiled text came from (layouts and includes are several files). */
@@ -501,6 +563,9 @@ export function compileHtml(
 
   /** Menus (popover panels) and the buttons that open them, checked after the walk. */
   const menus: Array<{ id?: string; inlineAt?: string; at: Loc }> = [];
+  /** The first drifting strip in the file, and whether a drift-pause checkbox is there to stop it. */
+  let driftAt: Loc | undefined;
+  let driftPause = false;
   const openers: Array<{ target: string; action: string; hiddenAt: string[]; at: Loc }> = [];
   const isDisplay = (p: string) => (DISPLAY_PROPS as readonly string[]).includes(p);
 
@@ -720,6 +785,24 @@ export function compileHtml(
       else if (item.bp) atBreakpoints.push({ atom: item.atom, bp: item.bp });
       else atoms.set(item.atom.prop, item.atom);
     }
+    // Fixed widths wider than a 320px screen: zoomed in to 400%, a desktop
+    // window is that wide, and people scroll sideways for every line
+    // (WCAG 1.4.10). From a breakpoint up the screen is wider, so only base
+    // words count.
+    {
+      const cols = atoms.get("cols");
+      const fixed = cols?.prop === "cols"
+        ? cols.value.split(":").filter((t) => Number(t) > 12 && sys.widths.includes(Number(t))).reduce((sum, t) => sum + Number(t), 0)
+        : 0;
+      const size = atoms.get("size");
+      const zoomed = "zoomed in to 400% (a 320px wide screen), people scroll sideways to read";
+      if (fixed > 320 && cols?.prop === "cols") {
+        const bp = sys.breakpoints.find((b) => b.px >= fixed + 16) ?? sys.breakpoints[sys.breakpoints.length - 1];
+        diagnostics.push({ rule: "zoom", severity: "warning", ...where(line), message: `cols ${cols.value} has ${fixed}px of fixed columns at every width: ${zoomed}`, suggestion: bp ? `${bp.name}:cols ${cols.value}, one column below it` : `fr columns (cols 1:2) instead of fixed ones` });
+      } else if (size?.prop === "size" && size.value > 320) {
+        diagnostics.push({ rule: "zoom", severity: "warning", ...where(line), message: `size ${size.value} is wider than a 320px screen: ${zoomed}`, suggestion: `max ${size.value} ratio 1:1, which shrinks to fit` });
+      }
+    }
     // stack and row set the gap themselves, and their rule comes after gap's,
     // so a gap at the same breakpoint would be ignored.
     for (const [key, gap] of seen) {
@@ -849,6 +932,13 @@ export function compileHtml(
       }
     }
 
+    if (atoms.has("drift")) driftAt ??= line;
+    if (atoms.has("drift-pause")) {
+      driftPause = true;
+      if (!(el.tagName === "input" && attr(el, "type")?.value.toLowerCase() === "checkbox")) {
+        diagnostics.push({ rule: "syntax", severity: "warning", ...where(line), message: `drift-pause on <${el.tagName}>: only a checkbox's checked state stops the strips`, suggestion: `<label><input type="checkbox" s="drift-pause"> Pause</label>` });
+      }
+    }
     if (atoms.get("enter")?.value === "words") splitWords(el, line);
     // Each of these is an animation of its own: on one element, the later
     // one replaces the other.
@@ -1206,6 +1296,27 @@ export function compileHtml(
   /** Sticky headers seen by checkNames, for checkPage. */
   const stickyHeaders: Element[] = [];
 
+  /**
+   * How much headingoffset adds to a heading's level: the offsets on it and
+   * its ancestors, up to the first with headingreset (the HTML standard's
+   * computed heading offset). undefined when template code sets one.
+   */
+  const headingOffset = (el: Element): number | undefined => {
+    let offset = 0;
+    for (let e: Element | null = el; e; e = e.parentNode && isElement(e.parentNode) ? e.parentNode : null) {
+      const a = attr(e, "headingoffset");
+      if (a) {
+        if (isCodeAttr(e, a)) return undefined;
+        const n = /^[\t\n\f\r ]*(\d+)/.exec(a.value);
+        if (n) offset += Number(n[1]);
+      }
+      if (attr(e, "headingreset")) break;
+    }
+    return offset;
+  };
+  /** headingoffset only works in some browsers: said once a file. */
+  let offsetSaid = false;
+
   const checkNames = () => {
     let level = isDocument ? 0 : -1;
     const walk = (node: Node, inside?: Element) => {
@@ -1329,13 +1440,30 @@ export function compileHtml(
             fail("media", `<img> has no ${missing.join(" or ")}: the page jumps when it loads`, `width="…" height="…" (the file's size in px; s="ratio …" to show it in another shape)`);
           }
         }
+        // headingoffset raises the level of the headings inside it, so an
+        // embedded <h1> can be a level 3 (HTML, new in Firefox 162). Other
+        // browsers don't apply it yet, and read the <h1> as a level 1.
+        const offsetAttr = attr(el, "headingoffset") ?? attr(el, "headingreset");
+        if (offsetAttr && !offsetSaid) {
+          offsetSaid = true;
+          fail("headings", `${offsetAttr.name} only changes heading levels in Firefox so far: Chrome and Safari read each heading at its own tag's level`, `the level you mean in the tag (<h3>, not <h1> inside headingoffset="2"), and s="…" for its size`, "warning");
+        }
         const h = /^h([1-6])$/.exec(tag);
         if (h) {
-          const n = Number(h[1]);
-          if (level >= 0 && n > level + 1) {
-            fail("headings", level === 0 ? `the page starts at <${tag}>, not <h1>` : `<${tag}> after <h${level}> skips a level`, `<h${level + 1}>, and s="…" for its size`, "warning");
+          const offset = headingOffset(el);
+          const n = Math.min(9, Number(h[1]) + (offset ?? 0));
+          const name = (lvl: number) => (offsetSaid ? `level ${lvl}` : `<h${lvl}>`);
+          const shown = offset ? `<${tag}> (level ${n} with headingoffset)` : `<${tag}>`;
+          if (offset === undefined) {
+            // Template code sets the offset: the level is unknown from here on.
+            level = -1;
+          } else {
+            if (level >= 0 && n > level + 1) {
+              const want = level + 1 - offset;
+              fail("headings", level === 0 ? `the page starts at ${shown}, not ${name(1)}` : `${shown} after ${name(level)} skips a level`, `${want >= 1 ? `<h${want}>` : "a smaller headingoffset"}, and s="…" for its size`, "warning");
+            }
+            level = n;
           }
-          level = n;
           // An empty heading is still announced as one, with nothing to say
           // (WCAG 1.3.1, 2.4.6). A warning: a script may fill it in later.
           if (!hidden(el) && !named(el)) {
@@ -1743,6 +1871,19 @@ export function compileHtml(
   checkCommands();
   checkPage();
 
+  // A strip that drifts for more than 5 seconds needs a pause anyone can
+  // reach (WCAG 2.2.2): pointing at it or tabbing into it isn't open to
+  // everyone (touch, screen readers), and less motion is a setting few know.
+  if (driftAt && !driftPause) {
+    diagnostics.push({
+      rule: "timing",
+      severity: "warning",
+      ...where(driftAt),
+      message: DRIFT_UNPAUSED,
+      suggestion: `<label><input type="checkbox" s="drift-pause"> Pause the moving strip</label> near it`,
+    });
+  }
+
   // A whole page with tabs loads kerf.js, or its tabs never work. A module
   // script may import it (Vite, a bundler), so a page with one is left alone.
   if (usesTabs && isDocument && format === "html") {
@@ -1782,19 +1923,26 @@ export function compileHtml(
   // runtime.
   for (const [s, e] of [...masked.code, ...blockClasses]) {
     for (const m of source.slice(s, e).matchAll(CODE_CLASS)) {
-      const r = parseClasses(m[0], sys, { partial: true });
-      report(r.problems, s + m.index!);
-      for (const item of r.items) {
-        if (item.kind === "atom") {
-          useAtom(usage, item.atom, item.bp, item.state);
-          useListLayout(usage, item.atom, item.bp, item.state);
-        } else {
-          const set = usage.components.get(item.name) ?? new Set();
-          item.variants.forEach((v) => set.add(v));
-          usage.components.set(item.name, set);
-        }
-      }
+      report(useClassName(m[0], sys, usage), s + m.index!);
     }
+  }
+  // A k- name put together at runtime ("k-text-" + status, `k-text-${s}`,
+  // class="k-text-<?= $s ?>") is never seen whole, so its CSS isn't written.
+  const codeStarts = new Set(masked.code.map(([s]) => s));
+  const built = new Set<number>();
+  for (const m of source.matchAll(BUILT_CLASS)) {
+    const end = m.index! + m[0].length;
+    const inCode = isCode(m.index!, end);
+    if (inCode ? !BUILT_AFTER.test(source.slice(end, end + 4)) : !codeStarts.has(end)) continue;
+    if (built.has(m.index!)) continue;
+    built.add(m.index!);
+    diagnostics.push({
+      rule: "classes",
+      severity: "warning",
+      ...where(m.index!),
+      message: `"${m[0]}…" is a class name made at runtime: Kerf only sees whole names, so the CSS for the ones it can become isn't written`,
+      suggestion: `keep: ["${m[0]}…", …] in kerf.config.js, naming each class it can become`,
+    });
   }
 
   for (const e of parseErrors) {
@@ -1833,6 +1981,36 @@ export function compileHtml(
     mark(root as Node);
   }
 
+  // kerf-ignore="contrast: reason": the checks it names are left out for the
+  // element and what's in it, and kept on record instead.
+  const ignores: Array<{ start: number; end: number; rules: Set<string>; entry: Ignored }> = [];
+  const findIgnores = (n: Node) => {
+    if (isElement(n)) {
+      const a = attr(n, IGNORE_ATTR);
+      const loc = n.sourceCodeLocation;
+      const aLoc = loc?.attrs?.[IGNORE_ATTR];
+      if (a && loc && aLoc && !isCodeAttr(n, a)) {
+        const at = where(aLoc.startOffset);
+        const parsed = parseIgnore(a.value);
+        if ("problem" in parsed) {
+          diagnostics.push({ rule: "syntax", severity: "warning", ...at, message: `kerf-ignore="${a.value}" ${parsed.problem}`, suggestion: IGNORE_EXAMPLE });
+        } else {
+          const entry: Ignored = { file: at.file, line: at.line, rules: parsed.rules, reason: parsed.reason, count: 0 };
+          ignores.push({ start: loc.startOffset, end: loc.endOffset, rules: new Set(parsed.rules), entry });
+        }
+        // Studio reads it in the page; a normal build leaves it out.
+        if (!options.sourceAttrs) {
+          let s = aLoc.startOffset;
+          while (s > 0 && /\s/.test(source[s - 1]!)) s--;
+          edits.push({ start: s, end: aLoc.endOffset, text: "" });
+        }
+      }
+    }
+    const kids = n.nodeName === "template" && "content" in n ? (n as DefaultTreeAdapterMap["template"]).content.childNodes : "childNodes" in n ? n.childNodes : [];
+    kids.forEach(findIgnores);
+  };
+  findIgnores(root as Node);
+
   let html = source;
   for (const e of edits.sort((a, b) => b.start - a.start)) {
     html = html.slice(0, e.start) + e.text + html.slice(e.end);
@@ -1853,13 +2031,66 @@ export function compileHtml(
     kids.forEach(findHidden);
   };
   if (masked.code.length) findHidden(root as Node);
+
+  // CSS in the page, <style> blocks and style="", is checked as a .css file
+  // is (new in 0.16: anything that would be an error is a warning until 0.17).
+  // JSX writes style={{…}}, an object: that's code, not CSS.
+  const inlineCss = (css: string, at: number, attribute: boolean) => {
+    const starts = [0];
+    for (let i = 0; i < css.length; i++) if (css[i] === "\n") starts.push(i + 1);
+    // An attribute's declarations go in a rule of their own ("x{" adds no line).
+    for (const d of checkStylesheet(attribute ? `x{${css}}` : css, file, sys, sys.css)) {
+      const offset = at + (starts[(d.line ?? 1) - 1] ?? 0);
+      const placed = { ...d, ...where(offset) };
+      diagnostics.push(placed.severity === "error" ? { ...placed, severity: "warning", becomesError: "0.17" } : placed);
+    }
+    cssVars(css).forEach((v) => usage.vars.add(v));
+  };
+  const findCss = (n: Node) => {
+    if (!isElement(n)) {
+      if ("childNodes" in n) n.childNodes.forEach(findCss);
+      return;
+    }
+    const loc = n.sourceCodeLocation;
+    if (n.tagName === "style" && loc?.startTag && loc.endTag) {
+      const [s, e] = [loc.startTag.endOffset, loc.endTag.startOffset];
+      if (!isCode(s, e)) inlineCss(text.slice(s, e), s, false);
+    }
+    const style = format === "jsx" ? undefined : attr(n, "style");
+    const sLoc = loc?.attrs?.style;
+    if (style && style.name === "style" && sLoc && !isCodeAttr(n, style) && style.value.trim()) {
+      const open = text.indexOf(style.value, sLoc.startOffset);
+      if (open >= 0) inlineCss(style.value, open, true);
+    }
+    const kids = n.tagName === "template" && "content" in n ? (n as DefaultTreeAdapterMap["template"]).content.childNodes : n.childNodes;
+    kids.forEach(findCss);
+  };
+  findCss(root as Node);
+
   const INSIDE: ReadonlySet<Diagnostic["rule"]> = new Set(["names", "media", "links", "keyboard", "headings", "tables", "dialogs", "lang", "zoom"]);
-  const out = (diagnostics as Array<Diagnostic & { offset?: number }>).map(({ offset, ...d }) => {
+  const kept: Array<Diagnostic & { offset?: number }> = [];
+  for (const d of diagnostics as Array<Diagnostic & { offset?: number }>) {
+    const by = d.offset === undefined ? undefined : ignores.find((i) => d.offset! >= i.start && d.offset! < i.end && i.rules.has(d.rule));
+    if (by) by.entry.count++;
+    else kept.push(d);
+  }
+  for (const i of ignores) {
+    if (i.entry.count) continue;
+    kept.push({
+      rule: "syntax",
+      severity: "warning",
+      file: i.entry.file,
+      line: i.entry.line,
+      message: `kerf-ignore="${i.entry.rules.join(", ")}: …" ignores nothing here: no ${i.entry.rules.join(" or ")} problem is left to ignore`,
+      suggestion: "remove the kerf-ignore",
+    });
+  }
+  const out = kept.map(({ offset, ...d }) => {
     if (d.severity !== "error" || offset === undefined) return d;
     const hit = wasHidden.some(([s, e, whole]) => offset >= s && offset < e && (INSIDE.has(d.rule) || (!whole && d.rule === "tap-target")));
     return hit ? soon(d) : d;
   });
-  return { html, diagnostics: out };
+  return { html, diagnostics: out, ignored: ignores.map((i) => i.entry) };
 }
 
 /**
