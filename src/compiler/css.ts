@@ -394,7 +394,7 @@ export function atomDeclarations(a: Atom, sys: System): string[] {
     case "contain":
       return ["object-fit: contain"];
     case "round":
-      return [`border-radius: ${a.value === "full" ? "9999px" : a.value === "lg" ? "calc(var(--k-radius) * 3)" : "var(--k-radius)"}`];
+      return [`border-radius: ${a.value === "full" ? "9999px" : a.value === "lg" ? "calc(var(--k-radius) * 3)" : a.value === "none" ? "0" : "var(--k-radius)"}`];
   }
 }
 
@@ -1217,7 +1217,7 @@ export function buildCss(usage: Usage, sys: System, options: CssOptions = {}): s
           : a.prop === "weight"
             ? WEIGHTS[a.value]
           : a.prop === "round"
-            ? (a.value === "full" ? 2 : a.value === "lg" ? 1 : 0)
+            ? (a.value === "none" ? 3 : a.value === "full" ? 2 : a.value === "lg" ? 1 : 0)
           : a.prop === "ratio"
             ? ratioOrder(a.value)
             : Object.keys(sys.theme.roles).indexOf(a.value);

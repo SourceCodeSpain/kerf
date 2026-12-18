@@ -206,8 +206,8 @@ export const DEFAULT_WIDTHS = [320, 480, 640, 768, 1024, 1280];
 export const RATIO = /^([1-9]\d{0,3})[:/-]([1-9]\d{0,3})$/;
 /** `cols 3:2`, `cols 1:auto`, `cols 320:1`: grid tracks, each a share (1 to 12), auto, or a width from the width scale. */
 export const COLS = /^(?:[1-9]\d*|auto)(?::(?:[1-9]\d*|auto)){1,5}$/;
-/** `round` uses the brand radius; `round full` makes a circle or pill. */
-export const ROUNDS = ["brand", "lg", "full"] as const;
+/** `round` uses the brand radius; `round full` makes a circle or pill; `round none` takes the corners away (a photograph that runs to the edge of the screen). */
+export const ROUNDS = ["brand", "lg", "full", "none"] as const;
 export type Round = (typeof ROUNDS)[number];
 
 /**
@@ -684,7 +684,8 @@ export function validateAtom(prop: Prop, value: unknown, sys: System): Atom | Pr
     if (value === undefined || value === true || value === "" || value === "brand") return { prop, value: "brand" };
     if (value === "full") return { prop, value: "full" };
     if (value === "lg") return { prop, value: "lg" };
-    return { message: `round "${value}" — use round (the brand radius), round lg (three times it) or round full`, suggestion: "round full" };
+    if (value === "none") return { prop, value: "none" };
+    return { message: `round "${value}" — use round (the brand radius), round lg (three times it), round full or round none`, suggestion: "round full" };
   }
   const v = String(value);
   if (prop === "text") {

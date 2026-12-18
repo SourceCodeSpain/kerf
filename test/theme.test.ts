@@ -236,3 +236,12 @@ describe("a theme's components change Kerf's", () => {
     expect(css).toMatch(/\.k-button \{[^}]*border-radius: 9999px/);
   });
 });
+
+describe("round none", () => {
+  test("takes an element's corners away, images included", () => {
+    const r = compile({ brand: { hue: 30 } }, [{ path: "a.html", source: '<img s="round none" alt="" src="a.jpg" width="4" height="3"><div s="md:round none"></div>' }]);
+    expect(r.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    expect(r.css).toMatch(/\.k-round-none\s*\{\s*border-radius: 0;?\s*\}/);
+    expect(r.css).toContain("k-md-round-none");
+  });
+});

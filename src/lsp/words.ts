@@ -92,7 +92,7 @@ function valuesFor(prop: string, sys: System): string[] | undefined {
   if (prop === "shadow") return SHADOWS.map(String);
   if (isKeywordProp(prop)) return [...KEYWORD_PROPS[prop]];
   if (prop === "ratio") return ["16:9", "4:3", "3:2", "1:1", "21:9", "9:16"];
-  if (prop === "round") return ["lg", "full"];
+  if (prop === "round") return ["lg", "full", "none"];
   if (prop === "parallax") return ["8", "12", "16"];
   return undefined;
 }
@@ -126,7 +126,7 @@ export function groups(value: string, sys: System): Token[][] {
       out.push([t, ts[++i]!]);
     } else if (next && bare === "reveal" && (next.text === "open" || next.text === "line")) {
       out.push([t, ts[++i]!]);
-    } else if (next && bare === "round" && (next.text === "full" || next.text === "lg")) {
+    } else if (next && bare === "round" && (next.text === "full" || next.text === "lg" || next.text === "none")) {
       out.push([t, ts[++i]!]);
     } else if (next && bare === "parallax" && isNumber(next.text)) {
       out.push([t, ts[++i]!]);
@@ -218,7 +218,7 @@ const PROP_DETAIL: Record<string, string> = {
   align: "line children up across the layout",
   justify: "spread children along the layout",
   ratio: "a fixed shape (aspect ratio)",
-  round: "corners: the brand radius, lg, or full",
+  round: "corners: the brand radius, lg, full, or none",
   size: "width and height, from the space scale",
   fit: "as many columns as fit, each at least this wide",
   delay: "milliseconds before enter starts",
@@ -292,7 +292,7 @@ export function completionsAt(value: string, cursor: number, sys: System): { ite
   // (pad 16|) means the prop is done.
   const pending = prev && valuesFor(prevBare, sys);
   const done = before.length >= 2 && valuesFor(split(before.at(-2)!.text)[1], sys)?.includes(prev!.text);
-  if (pending && !done && (prevBare !== "round" || !typed || "full".startsWith(typed))) {
+  if (pending && !done && (prevBare !== "round" || !typed || "full".startsWith(typed) || "none".startsWith(typed))) {
     const items: Completion[] = pending.map((v, i) => ({
       label: v,
       kind: "value",
