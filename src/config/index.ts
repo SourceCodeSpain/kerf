@@ -203,6 +203,23 @@ export interface ComponentDef {
   hover?: number;
 }
 
+/** One layer of a shadow, in px; alpha is how strong its colour is, 0 to 1 (in light mode). */
+export interface ShadowLayer {
+  x?: number;
+  y: number;
+  blur: number;
+  spread?: number;
+  alpha: number;
+}
+
+export interface ShadowsConfig {
+  /** The colour shadows are made of: a palette step, e.g. "brand.950". */
+  tint?: string;
+  1?: ShadowLayer[];
+  2?: ShadowLayer[];
+  3?: ShadowLayer[];
+}
+
 export interface KerfConfig {
   /**
    * A theme made with defineTheme: its brand, fonts, palettes, colour roles,
@@ -218,7 +235,18 @@ export interface KerfConfig {
     font?: string;
     /** Monospace font for code and the `mono` utility, the same way. */
     mono?: string;
+    /**
+     * Font for h1 to h6, the same way (one family, a full stack, or a name
+     * from `fonts`). `font headings` in s= gives it to anything else.
+     */
+    headings?: string;
   };
+  /**
+   * Shadows 1 to 3 (`shadow 2` in s=), each a list of layers. Kerf colours
+   * them with `tint` (default "neutral.950") and makes them stronger in dark
+   * mode, where a faint shadow disappears. A level left out keeps Kerf's.
+   */
+  shadows?: ShadowsConfig;
   /**
    * Your own fonts, by name: `font <name>` in s= uses one, and brand.font or
    * brand.mono may name one. Kerf writes the @font-face rules.
@@ -296,7 +324,7 @@ export const THEME_FORMAT = "1";
 
 /**
  * What a theme may set: the look (brand, fonts, palettes, colour roles,
- * type sizes, components). The names templates write in s= (space values,
+ * type sizes, components, shadows). The names templates write in s= (space values,
  * text step names, widths, breakpoints, shadow 1 to 3) belong to Kerf, not
  * the theme, so any template works with any theme.
  */
@@ -322,11 +350,12 @@ export interface KerfTheme {
   /** Sizes, not names: the step names stay Kerf's. */
   text?: Pick<NonNullable<KerfConfig["text"]>, "base" | "ratio" | "mobileRatio" | "sizes">;
   components?: KerfConfig["components"];
+  shadows?: KerfConfig["shadows"];
   rules?: Pick<NonNullable<KerfConfig["rules"]>, "contrast">;
 }
 
 /** The keys a theme may have; anything else is reported, not used. */
-export const THEME_KEYS: ReadonlySet<string> = new Set(["kerf", "meta", "brand", "fonts", "palettes", "color", "text", "components", "rules"]);
+export const THEME_KEYS: ReadonlySet<string> = new Set(["kerf", "meta", "brand", "fonts", "palettes", "color", "text", "components", "shadows", "rules"]);
 
 /** A config that takes its brand from a theme may leave brand out, or set only part of it. */
 export type KerfUserConfig =
@@ -351,9 +380,10 @@ export function applyTheme(config: KerfUserConfig): KerfConfig {
   const color = under(t.color, config.color);
   const components = under(t.components, config.components);
   const rules = under(t.rules, config.rules);
+  const shadows = under(t.shadows, config.shadows);
   const text = t.text || config.text ? { ...t.text, ...config.text, sizes: under(t.text?.sizes, config.text?.sizes) } : undefined;
   if (text && !text.sizes) delete text.sizes;
-  for (const [key, value] of Object.entries({ fonts, palettes, color, components, rules, text })) {
+  for (const [key, value] of Object.entries({ fonts, palettes, color, components, shadows, rules, text })) {
     if (value) (out as unknown as Record<string, unknown>)[key] = value;
   }
   return out;

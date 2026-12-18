@@ -1,6 +1,6 @@
 import { contrastRatio } from "../color/index.js";
 import { DEFAULT_SPACE, checkConfig, checkPair, checkTapTarget, requiredRatio } from "../check/index.js";
-import { applyTheme, type ComponentDef, type ComponentProps, type FontDef, type KerfConfig, type KerfUserConfig } from "../config/index.js";
+import { applyTheme, type ComponentDef, type ComponentProps, type FontDef, type KerfConfig, type KerfUserConfig, type ShadowLayer } from "../config/index.js";
 import { formatRatio, type Diagnostic } from "../diagnostics.js";
 import { MODES, resolveColor, stateRef, type Theme } from "../theme/index.js";
 import { closest, has } from "../util.js";
@@ -68,6 +68,19 @@ export const MAX_CLAMP = 10;
 
 /** `shadow 1` (a hint of lift) to `shadow 3` (a panel floating over the page). */
 export const SHADOWS = [1, 2, 3] as const;
+
+/** The names `font` takes: your fonts, and headings when brand.headings is set. */
+export function fontNames(sys: Pick<System, "fonts" | "headings">): string[] {
+  const names = Object.keys(sys.fonts);
+  return sys.headings && !names.includes("headings") ? [...names, "headings"] : names;
+}
+
+/** Kerf's shadows, when the config and theme leave a level out. */
+export const DEFAULT_SHADOWS: Record<1 | 2 | 3, ShadowLayer[]> = {
+  1: [{ y: 1, blur: 2, alpha: 0.08 }, { y: 1, blur: 3, alpha: 0.06 }],
+  2: [{ y: 2, blur: 4, alpha: 0.06 }, { y: 6, blur: 16, alpha: 0.1 }],
+  3: [{ y: 4, blur: 8, alpha: 0.06 }, { y: 16, blur: 40, alpha: 0.16 }],
+};
 
 /** Props that take a number: spacing, widths (`max 1024`), heights (`height 480`), grid columns and shadows. */
 export const NUMBER_PROPS = [...SPACE_PROPS, "max", "height", "min-height", ...GRID_PROPS, "clamp", "shadow", "size", "fit", "delay", "duration"] as const;
@@ -369,6 +382,10 @@ export interface System {
   font?: string;
   /** Monospace font for code and the `mono` utility. */
   mono?: string;
+  /** Font for h1 to h6 (brand.headings), and `font headings`. */
+  headings?: string;
+  /** Shadows 1 to 3: the palette step they're coloured with, and their layers. */
+  shadows: { tint: string; levels: Record<1 | 2 | 3, ShadowLayer[]> };
   /** Your own fonts by name, for `font <name>` (and brand.font / brand.mono when they name one). */
   fonts: Record<string, FontDef>;
   /** Mobile-first min-width breakpoints, smallest first. */
@@ -522,8 +539,8 @@ export function validateAtom(prop: Prop, value: unknown, sys: System): Atom | Pr
   }
   if (prop === "font") {
     const v = String(value ?? "");
-    if (has(sys.fonts, v)) return { prop, value: v };
-    const names = Object.keys(sys.fonts);
+    const names = fontNames(sys);
+    if (names.includes(v)) return { prop, value: v };
     return {
       message: names.length
         ? value === undefined ? `font needs a name from fonts in the config (${names.join(", ")})` : `font "${v}" — not in fonts (${names.join(", ")})`
@@ -704,6 +721,15 @@ export function buildSystem(
     radius: config.brand.radius ?? DEFAULT_RADIUS,
     font: config.brand.font,
     mono: config.brand.mono,
+    headings: config.brand.headings?.trim() || undefined,
+    shadows: {
+      tint: config.shadows?.tint ?? "neutral.950",
+      levels: {
+        1: config.shadows?.[1] ?? DEFAULT_SHADOWS[1],
+        2: config.shadows?.[2] ?? DEFAULT_SHADOWS[2],
+        3: config.shadows?.[3] ?? DEFAULT_SHADOWS[3],
+      },
+    },
     fonts: config.fonts ?? {},
     breakpoints: Object.entries(config.breakpoints ?? DEFAULT_BREAKPOINTS)
       .map(([name, px]) => ({ name, px }))
@@ -768,6 +794,13 @@ export function buildSystem(
       ));
     }
   }
+  if (config.brand.headings !== undefined && (typeof config.brand.headings !== "string" || !config.brand.headings.trim())) {
+    diagnostics.push(err(`brand.headings — a font for h1 to h6: one family, a full stack, or a name from fonts, got ${json(config.brand.headings)}`));
+  }
+  if (system.headings && has(system.fonts, "headings") && system.headings !== "headings") {
+    diagnostics.push(err(`fonts.headings — "font headings" would mean both this font and brand.headings; rename one`));
+  }
+  diagnostics.push(...checkShadows(config.shadows, theme, err));
   for (const v of space) {
     if (!(Number.isFinite(v) && v >= 0)) {
       diagnostics.push(err(`space — every value must be a number of px, 0 or more, got ${json(v)}`));
@@ -937,6 +970,51 @@ function checkComponent(name: string, def: ComponentDef, sys: System, file: stri
           });
         }
       }
+    }
+  }
+  return out;
+}
+
+/** shadows in the config or theme: levels 1 to 3, layers of numbers, a tint from the palettes. */
+function checkShadows(
+  shadows: KerfConfig["shadows"],
+  theme: Theme,
+  err: (message: string, suggestion?: string) => Diagnostic,
+): Diagnostic[] {
+  if (shadows === undefined) return [];
+  const out: Diagnostic[] = [];
+  const json = (v: unknown) => JSON.stringify(v);
+  if (!shadows || typeof shadows !== "object") return [err(`shadows — levels 1 to 3, each a list of layers, got ${json(shadows)}`)];
+  for (const key of Object.keys(shadows)) {
+    if (key === "tint") continue;
+    if (!["1", "2", "3"].includes(key)) {
+      out.push(err(`shadows.${key} — shadows are 1, 2 and 3 (shadow 1 to shadow 3 in s=)`));
+      continue;
+    }
+    const layers = (shadows as Record<string, unknown>)[key];
+    if (!Array.isArray(layers) || !layers.length) {
+      out.push(err(`shadows.${key} — a list of layers, e.g. [{ y: 2, blur: 8, alpha: 0.1 }]`));
+      continue;
+    }
+    for (const [i, l] of (layers as Partial<ShadowLayer>[]).entries()) {
+      const at = `shadows.${key}[${i}]`;
+      if (!l || typeof l !== "object") {
+        out.push(err(`${at} — a layer: { x, y, blur, spread, alpha }`));
+        continue;
+      }
+      for (const n of ["x", "y", "spread"] as const) {
+        if ((l[n] !== undefined || n === "y") && !Number.isFinite(l[n])) out.push(err(`${at}.${n} — a number of px, got ${json(l[n])}`));
+      }
+      if (!(Number.isFinite(l.blur) && l.blur! >= 0)) out.push(err(`${at}.blur — a number of px, 0 or more, got ${json(l.blur)}`));
+      if (!(Number.isFinite(l.alpha) && l.alpha! > 0 && l.alpha! <= 1)) out.push(err(`${at}.alpha — how strong, more than 0 and at most 1, got ${json(l.alpha)}`));
+    }
+  }
+  if (shadows.tint !== undefined) {
+    try {
+      if (typeof shadows.tint !== "string" || !/^[a-z][a-z0-9-]*\.\d+$/.test(shadows.tint)) throw new Error();
+      resolveColor(shadows.tint, theme.palettes);
+    } catch {
+      out.push(err(`shadows.tint — a palette step, e.g. "neutral.950" or "brand.950", got ${json(shadows.tint)}`));
     }
   }
   return out;

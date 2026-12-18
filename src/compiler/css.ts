@@ -1,6 +1,6 @@
 import { ON_DEMAND_ROLES, canShade, resolveColor, stateRef, type Mode, type ResolvedColor } from "../theme/index.js";
 import { contrastRatio } from "../color/index.js";
-import type { ComponentProps, FontDef } from "../config/index.js";
+import type { ComponentProps, FontDef, ShadowLayer } from "../config/index.js";
 import { has } from "../util.js";
 import { atomClass } from "./items.js";
 import {
@@ -9,6 +9,7 @@ import {
   KEYWORD_PROPS,
   PROPS,
   WEIGHTS,
+  SHADOWS,
   WIDTH_PERCENT,
   TRACKING_EM,
   MAX_WORDS,
@@ -513,14 +514,17 @@ function usedShades(usage: Usage, sys: System): Map<string, Set<number>> {
  * than grey, and stronger in dark mode, where a faint one disappears.
  */
 function shadowVariables(mode: Mode, sys: System): string[] {
-  const tint = sys.theme.palettes.neutral ? resolveColor("neutral.950", sys.theme.palettes).css : "rgb(0 0 0)";
+  let tint = "rgb(0 0 0)";
+  try {
+    tint = resolveColor(sys.shadows.tint, sys.theme.palettes).css;
+  } catch {
+    // A bad shadows.tint is reported with the config; black until it's fixed.
+  }
   // Rounded: 0.1 * 3 is 0.30000000000000004 in floating point.
   const c = (alpha: number) => tint.replace(/\)$/, ` / ${mode === "dark" ? Math.min(1, Math.round(alpha * 300) / 100) : alpha})`);
-  return [
-    `--k-shadow-1: 0 1px 2px ${c(0.08)}, 0 1px 3px ${c(0.06)}`,
-    `--k-shadow-2: 0 2px 4px ${c(0.06)}, 0 6px 16px ${c(0.1)}`,
-    `--k-shadow-3: 0 4px 8px ${c(0.06)}, 0 16px 40px ${c(0.16)}`,
-  ];
+  const px = (n = 0) => (n === 0 ? "0" : `${n}px`);
+  const layer = (l: ShadowLayer) => [px(l.x), px(l.y), px(l.blur), ...(l.spread ? [px(l.spread)] : []), c(l.alpha)].join(" ");
+  return SHADOWS.map((n) => `--k-shadow-${n}: ${sys.shadows.levels[n].map(layer).join(", ")}`);
 }
 
 function rootVariables(mode: Mode, sys: System, shades: Map<string, Set<number>>): string[] {
@@ -1074,6 +1078,8 @@ export function buildCss(usage: Usage, sys: System): string {
       ...[...sys.text.values()].map((s) => `--k-text-${s.name}: ${fontSize(s)}`),
       `--k-font-mono: ${brandStack(sys.mono, sys, MONO)}`,
       ...Object.entries(sys.fonts).map(([name, def]) => `--k-font-${name}: ${ownFontStack(def)}`),
+      // fonts.headings, if there is one, is already written just above.
+      ...(sys.headings && !has(sys.fonts, "headings") ? [`--k-font-headings: ${brandStack(sys.headings, sys, SYSTEM)}`] : []),
     ]),
     `@media (prefers-color-scheme: dark) {\n${rule(':root:not([data-theme="light"])', dark).replace(/^/gm, "  ")}\n}`,
     // "only": a page forced light (a reader's own choice, say) is never
@@ -1148,7 +1154,7 @@ export function buildCss(usage: Usage, sys: System): string {
     usage.atoms.has("k-clip") ? rule(":where(.k-clip)", ["min-width: 0", "min-height: 0"]) : "",
     // A word longer than the line breaks rather than widening the page (a
     // long town name in a big heading on a narrow phone).
-    rule(":where(h1, h2, h3, h4, h5, h6)", ["overflow-wrap: break-word"]),
+    rule(":where(h1, h2, h3, h4, h5, h6)", ["overflow-wrap: break-word", ...(sys.headings ? ["font-family: var(--k-font-headings)"] : [])]),
     ...(usage.fields ? fieldRules(sys) : []),
     // Prose content arrives at runtime, so its code and tables are styled too.
     ...(usage.code || usesProse ? codeRules(sys) : []),

@@ -87,7 +87,7 @@ describe("what a theme may not set", () => {
       expect(messages.some((x) => x.includes(m))).toBe(true);
     }
     expect(check({ ...theme, kerf: undefined })[0]?.suggestion).toBe(`kerf: "1"`);
-    expect(check({ ...theme, shadows: {} })[0]?.message).toContain("unknown key shadows");
+    expect(check({ ...theme, motion: {} })[0]?.message).toContain("unknown key motion");
   });
 });
 
@@ -106,5 +106,68 @@ describe("kerf.config.js with a theme", () => {
     const dir = await mkdtemp(join(tmpdir(), "kerf-theme-"));
     await writeFile(join(dir, "kerf.config.mjs"), `export default { theme: "warm-local" };`);
     await expect(loadConfig(dir)).rejects.toThrow(/theme must be a theme made with defineTheme/);
+  });
+});
+
+const h1Page = `<!doctype html><html lang="en"><title>t</title><main><h1>x</h1><p s="font headings shadow 2">y</p></main></html>`;
+
+describe("a headings font", () => {
+  test("goes on h1 to h6, and font headings gives it to anything", () => {
+    const { css, diagnostics } = compile({ brand: { hue: 250, headings: "Fraunces" } }, [{ path: "a.html", source: h1Page }]);
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    expect(css).toMatch(/--k-font-headings: Fraunces, system-ui/);
+    expect(css).toMatch(/:where\(h1, h2, h3, h4, h5, h6\) \{\n  overflow-wrap: break-word;\n  font-family: var\(--k-font-headings\);/);
+    expect(css).toContain(".k-font-headings");
+  });
+
+  test("can name one of your fonts, and comes from a theme", () => {
+    const t = defineTheme({ ...theme, brand: { hue: 40, headings: "display" }, fonts: { display: { family: "Fraunces", generic: "serif" } } });
+    const { css, diagnostics } = compile(defineConfig({ theme: t }), [{ path: "a.html", source: h1Page }]);
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    expect(css).toMatch(/--k-font-headings: "Fraunces", Georgia/);
+  });
+
+  test("without it, headings keep the page font and font headings is unknown", () => {
+    const { css, diagnostics } = compile({ brand: { hue: 250 } }, [{ path: "a.html", source: h1Page }]);
+    expect(css).not.toContain("--k-font-headings");
+    expect(diagnostics.some((d) => d.severity === "error" && /font/.test(d.message))).toBe(true);
+  });
+
+  test("an empty one, or a clash with fonts.headings, is an error", () => {
+    const msgs = (c: object) => buildSystem(c as never).diagnostics.filter((d) => d.severity === "error").map((d) => d.message);
+    expect(msgs({ brand: { hue: 250, headings: " " } }).join()).toContain("brand.headings");
+    expect(msgs({ brand: { hue: 250, headings: "Inter" }, fonts: { headings: { family: "Lora" } } }).join()).toContain("fonts.headings");
+  });
+});
+
+describe("shadows", () => {
+  test("Kerf's own are unchanged when none are set", () => {
+    const { css } = compile({ brand: { hue: 250 } }, [{ path: "a.html", source: h1Page }]);
+    expect(css).toMatch(/--k-shadow-1: 0 1px 2px oklch\([^)]+ \/ 0\.08\), 0 1px 3px oklch\([^)]+ \/ 0\.06\)/);
+    expect(css).toMatch(/--k-shadow-3: 0 4px 8px oklch\([^)]+ \/ 0\.06\), 0 16px 40px oklch\([^)]+ \/ 0\.16\)/);
+  });
+
+  test("a level of your own, tinted from the palettes and stronger in dark mode; others stay", () => {
+    const { css, diagnostics } = compile(
+      { brand: { hue: 250 }, shadows: { tint: "brand.950", 2: [{ x: 1, y: 4, blur: 12, spread: -2, alpha: 0.1 }] } },
+      [{ path: "a.html", source: h1Page.replace("font headings ", "") }],
+    );
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const two = [...css.matchAll(/--k-shadow-2: ([^;]+)/g)].map((m) => m[1]);
+    expect(two[0]).toMatch(/^1px 4px 12px -2px oklch\(25% [\d.]+ 250 \/ 0\.1\)$/);
+    expect(two[1]).toMatch(/ \/ 0\.3\)$/);
+    expect(css).toMatch(/--k-shadow-1: 0 1px 2px/);
+  });
+
+  test("a theme's, with the config winning per level", () => {
+    const t = defineTheme({ ...theme, shadows: { 1: [{ y: 1, blur: 1, alpha: 0.2 }], 3: [{ y: 30, blur: 60, alpha: 0.3 }] } });
+    const c = defineConfig({ theme: t, shadows: { 3: [{ y: 8, blur: 24, alpha: 0.12 }] } });
+    expect(c.shadows).toEqual({ 1: [{ y: 1, blur: 1, alpha: 0.2 }], 3: [{ y: 8, blur: 24, alpha: 0.12 }] });
+  });
+
+  test("bad values are errors", () => {
+    const msgs = buildSystem({ brand: { hue: 250 }, shadows: { tint: "#000", 4: [], 1: [{ y: "2", blur: -1, alpha: 2 }], 2: [] } } as never)
+      .diagnostics.filter((d) => d.severity === "error").map((d) => d.message.split(" — ")[0]);
+    expect(msgs).toEqual(expect.arrayContaining(["shadows.tint", "shadows.4", "shadows.1[0].y", "shadows.1[0].blur", "shadows.1[0].alpha", "shadows.2"]));
   });
 });

@@ -16,6 +16,7 @@ import {
   TEXT_ALIGN,
   isKeywordProp,
   type System,
+  fontNames,
 } from "../compiler/system.js";
 import type { KerfConfig } from "../config/index.js";
 import { has } from "../util.js";
@@ -85,7 +86,7 @@ function valuesFor(prop: string, sys: System): string[] | undefined {
   if (prop === "delay") return ["100", "200", "300", "500"];
   if (prop === "duration") return ["600", "1200", "1600", "2000"];
   if (prop === "cols") return ["1:1", "2:1", "1:2", "3:2", "2:3", "1:auto", "auto:1"];
-  if (prop === "font") return Object.keys(sys.fonts);
+  if (prop === "font") return fontNames(sys);
   if (prop === "max" || prop === "height" || prop === "min-height") return sys.widths.map(String);
   if ((GRID_PROPS as readonly string[]).includes(prop)) return Array.from({ length: MAX_COLUMNS }, (_, i) => String(i + 1));
   if (prop === "shadow") return SHADOWS.map(String);
@@ -121,7 +122,7 @@ export function groups(value: string, sys: System): Token[][] {
       out.push([t, ts[++i]!]);
     } else if (next && bare === "cols" && /^(\d|auto)/.test(next.text)) {
       out.push([t, ts[++i]!]);
-    } else if (next && bare === "font" && has(sys.fonts, next.text)) {
+    } else if (next && bare === "font" && fontNames(sys).includes(next.text)) {
       out.push([t, ts[++i]!]);
     } else if (next && bare === "reveal" && (next.text === "open" || next.text === "line")) {
       out.push([t, ts[++i]!]);
@@ -251,7 +252,7 @@ function words(sys: System): Completion[] {
   const out: Completion[] = [];
   for (const name of Object.keys(sys.components)) out.push({ label: name, kind: "component", detail: "component", rank: 1 });
   for (const f of FLAGS) out.push({ label: f, kind: "word", detail: FLAG_DETAIL[f], rank: 2 });
-  for (const p of [...NUMBER_PROPS, ...Object.keys(KEYWORD_PROPS), "ratio", "cols", ...(Object.keys(sys.fonts).length ? ["font"] : [])]) {
+  for (const p of [...NUMBER_PROPS, ...Object.keys(KEYWORD_PROPS), "ratio", "cols", ...(fontNames(sys).length ? ["font"] : [])]) {
     out.push({ label: p, kind: "word", detail: PROP_DETAIL[p], again: true, rank: 2 });
   }
   out.push({ label: "round", kind: "word", detail: PROP_DETAIL.round, rank: 2 });
