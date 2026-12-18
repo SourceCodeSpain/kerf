@@ -41,6 +41,15 @@ export function agentScript(port: number): string {
     return el;
   };
 
+  // kerf-ignore on the element or any element it's in (Studio builds keep the attribute).
+  const ignoredBy = (el) => {
+    const out = [];
+    for (let e = el && el.closest ? el.closest("[kerf-ignore]") : null; e; e = e.parentElement ? e.parentElement.closest("[kerf-ignore]") : null) {
+      out.push(e.getAttribute("kerf-ignore"));
+    }
+    return out.length ? out : undefined;
+  };
+
   const shape = (list) => list.map((r) => ({
     id: r.id, impact: r.impact, help: r.help, helpUrl: r.helpUrl, tags: r.tags,
     nodes: r.nodes.slice(0, 50).map((n) => {
@@ -52,6 +61,7 @@ export function agentScript(port: number): string {
         summary: n.failureSummary,
         src: at ? at.getAttribute("data-kerf-src") : undefined,
         exact: !!at && at === el,
+        ignore: ignoredBy(el),
       };
     }),
   }));

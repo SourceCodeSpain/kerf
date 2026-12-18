@@ -352,7 +352,7 @@ async function checkOrBuild(write: boolean, args: Args, io: Io, loaded: LoadedCo
   if (studio) {
     const { builtPages } = await import("../studio/index.js");
     studio.configure({ outDir: paths.outDir });
-    studio.update({ diagnostics: result.diagnostics, pages: builtPages(io.cwd, paths.outDir, outputs), markupChanged });
+    studio.update({ diagnostics: result.diagnostics, ignored: result.ignored, pages: builtPages(io.cwd, paths.outDir, outputs), markupChanged });
   }
   const { errors, warnings } = countBySeverity(result.diagnostics);
 
@@ -366,6 +366,7 @@ async function checkOrBuild(write: boolean, args: Args, io: Io, loaded: LoadedCo
           errors,
           warnings,
           diagnostics: result.diagnostics.map(({ file, line, rule, severity, message, suggestion }) => ({ file, line, rule, severity, message, suggestion })),
+          ignored: result.ignored.map(({ file, line, rules, reason, count }) => ({ file, line, rules, reason, count })),
           ...(write && !errors ? { outDir: display(io.cwd, paths.outDir), css: display(io.cwd, paths.css), written: written.map((f) => display(io.cwd, f)) } : {}),
         },
         null,
@@ -383,6 +384,17 @@ async function checkOrBuild(write: boolean, args: Args, io: Io, loaded: LoadedCo
   }
 
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  // Every kerf-ignore, with its reason, so none is forgotten.
+  const ignoring = result.ignored.filter((i) => i.count);
+  if (ignoring.length) {
+    const width = Math.max(...ignoring.map((i) => `${i.file}:${i.line}`.length));
+    io.err(
+      c.dim(
+        `${plural(ignoring.reduce((n, i) => n + i.count, 0), "problem")} left out by kerf-ignore:\n` +
+          ignoring.map((i) => `  ${`${i.file}:${i.line}`.padEnd(width)}  ${i.rules.join(", ")} (${i.count}): ${i.reason}`).join("\n"),
+      ),
+    );
+  }
   const files = [
     counts.html || !counts.templates ? plural(counts.html, "HTML file") : "",
     counts.templates ? plural(counts.templates, "template") : "",

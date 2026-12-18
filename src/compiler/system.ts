@@ -375,6 +375,8 @@ export interface System {
   breakpoints: Breakpoint[];
   /** Allowed max widths in px, for `max N`. */
   widths: number[];
+  /** config.layer: the cascade layer Kerf's CSS goes in ("kerf"), or none. */
+  layer?: string;
 }
 
 export interface Breakpoint {
@@ -706,6 +708,7 @@ export function buildSystem(
       .map(([name, px]) => ({ name, px }))
       .sort((a, b) => a.px - b.px),
     widths: config.widths ?? DEFAULT_WIDTHS,
+    layer: config.layer === true ? "kerf" : typeof config.layer === "string" ? config.layer : undefined,
   };
 
   for (const w of system.widths) {
@@ -794,6 +797,12 @@ export function buildSystem(
   }
   if (rules.tapTarget !== undefined && !(Number.isFinite(rules.tapTarget) && rules.tapTarget > 0)) {
     diagnostics.push(err(`rules.tapTarget — must be a height in px greater than 0, got ${json(rules.tapTarget)}`, "44"));
+  }
+  if (config.layer !== undefined && typeof config.layer !== "boolean" && !(typeof config.layer === "string" && /^[a-zA-Z_][\w-]*(\.[a-zA-Z_][\w-]*)*$/.test(config.layer))) {
+    diagnostics.push(err(`layer — true, false, or a layer name such as "kerf" or "vendor.kerf", got ${json(config.layer)}`, "true"));
+  }
+  if (config.keep !== undefined && !(Array.isArray(config.keep) && config.keep.every((k) => typeof k === "string"))) {
+    diagnostics.push(err(`keep — a list of class names, such as ["k-text-success", "k-text-danger"], got ${json(config.keep)}`));
   }
   if (rules.css !== undefined && rules.css !== "warning" && rules.css !== "error") {
     diagnostics.push(err(`rules.css — "warning" or "error", got ${json(rules.css)}`));

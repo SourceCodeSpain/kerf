@@ -1164,6 +1164,8 @@ export function buildCss(usage: Usage, sys: System): string {
   const usesAlign = [usage.atoms, ...usage.responsive.values()].some((m) => [...m.values()].some((a) => a.prop === "align"));
   if (usesAlign) blocks.unshift(`@property --k-align {\n  syntax: "*";\n  inherits: false;\n}`);
 
+  // Where each layer starts, when Kerf's CSS goes in cascade layers.
+  const baseEnd = blocks.length;
   // Components in config order; each base before its variants, then the
   // disabled state, which wins over every variant and its hover.
   for (const name of Object.keys(sys.components)) {
@@ -1176,6 +1178,7 @@ export function buildCss(usage: Usage, sys: System): string {
     if (sys.components[name]!.interactive) blocks.push(disabledRule(name, sys));
   }
 
+  const componentsEnd = blocks.length;
   // Utilities last so they override components; ordered by prop, then value.
   const order = (a: Atom) => {
     const p = PROPS.indexOf(a.prop);
@@ -1300,7 +1303,27 @@ export function buildCss(usage: Usage, sys: System): string {
     blocks.push(`@media (min-width: ${Number((px / 16).toFixed(4))}em) {\n${inner}\n}`);
   }
 
-  return withoutUnusedRoles(blocks.join("\n\n") + "\n", usage, sys);
+  return withoutUnusedRoles((sys.layer ? layered(blocks, baseEnd, componentsEnd, sys.layer) : blocks.join("\n\n")) + "\n", usage, sys);
+}
+
+/**
+ * The stylesheet in three cascade layers, <name>.base, .components and
+ * .utilities, in that order, so CSS outside a layer wins over all of it.
+ * @font-face and @property stay outside: they define, they don't style.
+ */
+function layered(blocks: string[], baseEnd: number, componentsEnd: number, name: string): string {
+  const outside = (b: string) => b.startsWith("@font-face") || b.startsWith("@property");
+  const wrap = (layer: string, list: string[]) => {
+    const inner = list.filter((b) => !outside(b));
+    return inner.length ? `@layer ${name}.${layer} {\n${inner.join("\n\n").replace(/^(?=.)/gm, "  ")}\n}` : "";
+  };
+  return [
+    `@layer ${name}.base, ${name}.components, ${name}.utilities;`,
+    ...blocks.filter(outside),
+    wrap("base", blocks.slice(0, baseEnd)),
+    wrap("components", blocks.slice(baseEnd, componentsEnd)),
+    wrap("utilities", blocks.slice(componentsEnd)),
+  ].filter(Boolean).join("\n\n");
 }
 
 /** The `--k-*` names a stylesheet reads, so status roles it uses stay in Kerf's. */

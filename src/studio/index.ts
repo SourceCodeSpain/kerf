@@ -4,10 +4,11 @@ import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Diagnostic } from "../diagnostics.js";
+import type { Ignored } from "../compiler/html.js";
 import { axeSource, axeVersion } from "./axe.js";
 import { dashboard } from "./dashboard.js";
 import { openInEditor } from "./editor.js";
-import { axeFindings, kerfFindings, pageKey, sortFindings, toFinding, type Finding, type PageReport } from "./merge.js";
+import { axeFindings, ignoredFindings, kerfFindings, pageKey, sortFindings, toFinding, type Finding, type PageReport } from "./merge.js";
 
 export * from "./merge.js";
 export { AXE_TAGS } from "./agent.js";
@@ -22,6 +23,8 @@ export interface BuiltPage {
 
 export interface BuildInfo {
   diagnostics: Diagnostic[];
+  /** kerf-ignore attributes in the markup: listed with each page, for a person to see. */
+  ignored?: Ignored[];
   pages: BuiltPage[];
   /** Whether page markup changed: reports from before are out of date. */
   markupChanged?: boolean;
@@ -161,6 +164,7 @@ export class Studio {
       const files = new Set([...(source ? [source] : []), ...(report?.files ?? [])]);
       files.forEach((f) => claimed.add(f));
       const kerf = kerfFindings(diagnostics, files);
+      const ignores = ignoredFindings(this.build.ignored ?? [], files);
       const axe = report ? axeFindings(report, kerf) : [];
       pages.set(key, {
         key,
@@ -171,7 +175,7 @@ export class Studio {
         audited: report?.at,
         width: report?.width,
         stale: !!report && !!this.build.markupChanged && report.at! < at,
-        findings: sortFindings([...kerf, ...axe]),
+        findings: sortFindings([...kerf, ...axe, ...ignores]),
       });
     };
     for (const p of built) add(p.key, p.source);

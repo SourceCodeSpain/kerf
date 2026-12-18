@@ -1,4 +1,5 @@
 import type { Diagnostic, Rule } from "../diagnostics.js";
+import { parseIgnore, type Ignored } from "../compiler/html.js";
 
 /** One element axe found a problem on, as the page sends it. */
 export interface AxeNode {
@@ -12,6 +13,8 @@ export interface AxeNode {
   src?: string;
   /** Whether `src` is the element's own (false: the element came from code or a CMS, inside the one at src). */
   exact?: boolean;
+  /** kerf-ignore values on the element and the elements it is in. */
+  ignore?: string[];
 }
 
 export interface AxeResult {
@@ -129,6 +132,22 @@ export function toFinding(d: Diagnostic): Finding {
   };
 }
 
+/** The kerf-ignores in a page's files, as findings a person should look at: what is left out, and why. */
+export function ignoredFindings(ignored: Ignored[], files: Iterable<string>): Finding[] {
+  const set = new Set(files);
+  return ignored
+    .filter((i) => i.file && set.has(i.file))
+    .map((i) => ({
+      source: "kerf" as const,
+      severity: "review" as const,
+      rule: "ignored",
+      message: `kerf-ignore leaves out ${i.rules.join(", ")} here${i.count ? ` (${i.count} problem${i.count === 1 ? "" : "s"} in the build)` : ""}: ${i.reason}`,
+      suggestion: "still right? Browser checks of these rules are left out inside it too",
+      file: i.file,
+      line: i.line,
+    }));
+}
+
 /** Each element axe reported, as a finding, without the ones Kerf already reported on the same line. */
 export function axeFindings(report: PageReport, kerf: Finding[]): Finding[] {
   const said = new Set(kerf.map((f) => `${f.rule} ${f.file}:${f.line}`));
@@ -139,6 +158,8 @@ export function axeFindings(report: PageReport, kerf: Finding[]): Finding[] {
         const { file, line } = parseSrc(n.src);
         const rule = AXE_TO_KERF[r.id];
         if (rule && n.exact && said.has(`${rule} ${file}:${line}`)) continue;
+        // Inside an element whose kerf-ignore names this check.
+        if (rule && n.ignore?.some((v) => { const p = parseIgnore(v); return "rules" in p && p.rules.includes(rule); })) continue;
         out.push({
           source: "axe",
           severity,

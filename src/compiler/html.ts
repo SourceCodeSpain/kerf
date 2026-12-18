@@ -2,7 +2,7 @@ import { parse, parseFragment, type DefaultTreeAdapterMap, type ParserError } fr
 import { checkPair, checkTapTarget } from "../check/index.js";
 import { closest, has } from "../util.js";
 import { ARIA_ATTRS, AUTOCOMPLETE_TOKENS, ROLES, UNNAMED_ELEMENTS, WIDGET_ROLES, badAutocomplete, badLang } from "./aria.js";
-import type { Diagnostic } from "../diagnostics.js";
+import type { Diagnostic, Rule } from "../diagnostics.js";
 
 /**
  * Checks new in this release report warnings, which become errors in the
@@ -133,6 +133,29 @@ const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input"
 
 /** k- class names inside template code: k-hide, k-md-pad-16, k-button--primary. */
 const CODE_CLASS = /(?<![\w-])k-[a-z0-9]+(?:-[a-z0-9]+)*(?:--[a-z0-9-]+)?/g;
+/** The start of a k- name that ends in a dash: "k-text-", "k-button--". */
+const BUILT_CLASS = /(?<![\w-])k-(?:[a-z0-9]+-)+-?(?![\w-])/g;
+/** What follows it in code when the rest is added on: a closing quote and + or . (PHP), or ${ in a template string. */
+const BUILT_AFTER = /^(["'`]\s*[+.]|\$\{)/;
+
+/**
+ * Use one k- class name found outside s= (in code, a block's settings, or
+ * config.keep): its CSS goes in the stylesheet. Returns what's wrong with it.
+ */
+export function useClassName(name: string, sys: System, usage: Usage): Problem[] {
+  const r = parseClasses(name, sys, { partial: true });
+  for (const item of r.items) {
+    if (item.kind === "atom") {
+      useAtom(usage, item.atom, item.bp, item.state);
+      useListLayout(usage, item.atom, item.bp, item.state);
+    } else {
+      const set = usage.components.get(item.name) ?? new Set();
+      item.variants.forEach((v) => set.add(v));
+      usage.components.set(item.name, set);
+    }
+  }
+  return r.problems;
+}
 
 export interface CompileOptions {
   /**
@@ -146,6 +169,41 @@ export interface CompileOptions {
 export interface HtmlResult {
   html: string;
   diagnostics: Diagnostic[];
+  /** kerf-ignore attributes, with how many problems each left out. */
+  ignored: Ignored[];
+}
+
+/** A kerf-ignore in the markup: the checks it names, why, and how many problems it left out. */
+export interface Ignored {
+  file?: string;
+  line?: number;
+  rules: Rule[];
+  reason: string;
+  count: number;
+}
+
+const IGNORE_ATTR = "kerf-ignore";
+const IGNORE_EXAMPLE = `kerf-ignore="contrast: the client's brand red, approved in March"`;
+/** Checks a kerf-ignore can name: the ones about the page. A typo in s= or the config isn't a check to turn off. */
+export const IGNORABLE: readonly Rule[] = [
+  "contrast", "aria", "lists", "timing", "tap-target", "forms", "names", "headings", "lang", "media", "links",
+  "menus", "dialogs", "css", "ids", "zoom", "focus", "landmarks", "keyboard", "tables", "tabs", "html", "classes",
+];
+
+/** "contrast, tap-target: why" → the checks and the reason, or what's wrong with it. */
+export function parseIgnore(value: string): { rules: Rule[]; reason: string } | { problem: string } {
+  const colon = value.indexOf(":");
+  const names = (colon < 0 ? value : value.slice(0, colon)).split(/[\s,]+/).filter(Boolean);
+  const reason = colon < 0 ? "" : value.slice(colon + 1).trim();
+  if (!names.length) return { problem: "names no check: say which, then why" };
+  for (const n of names) {
+    if (!(IGNORABLE as readonly string[]).includes(n)) {
+      const near = closest(n, IGNORABLE);
+      return { problem: `names "${n}", which isn't a check it can turn off${near ? ` (did you mean ${near}?)` : ""}`, };
+    }
+  }
+  if (!reason) return { problem: "gives no reason: after the check, a colon and why it's safe to leave" };
+  return { rules: names as Rule[], reason };
 }
 
 /** Where an offset in the compiled text came from (layouts and includes are several files). */
@@ -1865,19 +1923,26 @@ export function compileHtml(
   // runtime.
   for (const [s, e] of [...masked.code, ...blockClasses]) {
     for (const m of source.slice(s, e).matchAll(CODE_CLASS)) {
-      const r = parseClasses(m[0], sys, { partial: true });
-      report(r.problems, s + m.index!);
-      for (const item of r.items) {
-        if (item.kind === "atom") {
-          useAtom(usage, item.atom, item.bp, item.state);
-          useListLayout(usage, item.atom, item.bp, item.state);
-        } else {
-          const set = usage.components.get(item.name) ?? new Set();
-          item.variants.forEach((v) => set.add(v));
-          usage.components.set(item.name, set);
-        }
-      }
+      report(useClassName(m[0], sys, usage), s + m.index!);
     }
+  }
+  // A k- name put together at runtime ("k-text-" + status, `k-text-${s}`,
+  // class="k-text-<?= $s ?>") is never seen whole, so its CSS isn't written.
+  const codeStarts = new Set(masked.code.map(([s]) => s));
+  const built = new Set<number>();
+  for (const m of source.matchAll(BUILT_CLASS)) {
+    const end = m.index! + m[0].length;
+    const inCode = isCode(m.index!, end);
+    if (inCode ? !BUILT_AFTER.test(source.slice(end, end + 4)) : !codeStarts.has(end)) continue;
+    if (built.has(m.index!)) continue;
+    built.add(m.index!);
+    diagnostics.push({
+      rule: "classes",
+      severity: "warning",
+      ...where(m.index!),
+      message: `"${m[0]}…" is a class name made at runtime: Kerf only sees whole names, so the CSS for the ones it can become isn't written`,
+      suggestion: `keep: ["${m[0]}…", …] in kerf.config.js, naming each class it can become`,
+    });
   }
 
   for (const e of parseErrors) {
@@ -1915,6 +1980,36 @@ export function compileHtml(
     };
     mark(root as Node);
   }
+
+  // kerf-ignore="contrast: reason": the checks it names are left out for the
+  // element and what's in it, and kept on record instead.
+  const ignores: Array<{ start: number; end: number; rules: Set<string>; entry: Ignored }> = [];
+  const findIgnores = (n: Node) => {
+    if (isElement(n)) {
+      const a = attr(n, IGNORE_ATTR);
+      const loc = n.sourceCodeLocation;
+      const aLoc = loc?.attrs?.[IGNORE_ATTR];
+      if (a && loc && aLoc && !isCodeAttr(n, a)) {
+        const at = where(aLoc.startOffset);
+        const parsed = parseIgnore(a.value);
+        if ("problem" in parsed) {
+          diagnostics.push({ rule: "syntax", severity: "warning", ...at, message: `kerf-ignore="${a.value}" ${parsed.problem}`, suggestion: IGNORE_EXAMPLE });
+        } else {
+          const entry: Ignored = { file: at.file, line: at.line, rules: parsed.rules, reason: parsed.reason, count: 0 };
+          ignores.push({ start: loc.startOffset, end: loc.endOffset, rules: new Set(parsed.rules), entry });
+        }
+        // Studio reads it in the page; a normal build leaves it out.
+        if (!options.sourceAttrs) {
+          let s = aLoc.startOffset;
+          while (s > 0 && /\s/.test(source[s - 1]!)) s--;
+          edits.push({ start: s, end: aLoc.endOffset, text: "" });
+        }
+      }
+    }
+    const kids = n.nodeName === "template" && "content" in n ? (n as DefaultTreeAdapterMap["template"]).content.childNodes : "childNodes" in n ? n.childNodes : [];
+    kids.forEach(findIgnores);
+  };
+  findIgnores(root as Node);
 
   let html = source;
   for (const e of edits.sort((a, b) => b.start - a.start)) {
@@ -1973,12 +2068,29 @@ export function compileHtml(
   findCss(root as Node);
 
   const INSIDE: ReadonlySet<Diagnostic["rule"]> = new Set(["names", "media", "links", "keyboard", "headings", "tables", "dialogs", "lang", "zoom"]);
-  const out = (diagnostics as Array<Diagnostic & { offset?: number }>).map(({ offset, ...d }) => {
+  const kept: Array<Diagnostic & { offset?: number }> = [];
+  for (const d of diagnostics as Array<Diagnostic & { offset?: number }>) {
+    const by = d.offset === undefined ? undefined : ignores.find((i) => d.offset! >= i.start && d.offset! < i.end && i.rules.has(d.rule));
+    if (by) by.entry.count++;
+    else kept.push(d);
+  }
+  for (const i of ignores) {
+    if (i.entry.count) continue;
+    kept.push({
+      rule: "syntax",
+      severity: "warning",
+      file: i.entry.file,
+      line: i.entry.line,
+      message: `kerf-ignore="${i.entry.rules.join(", ")}: …" ignores nothing here: no ${i.entry.rules.join(" or ")} problem is left to ignore`,
+      suggestion: "remove the kerf-ignore",
+    });
+  }
+  const out = kept.map(({ offset, ...d }) => {
     if (d.severity !== "error" || offset === undefined) return d;
     const hit = wasHidden.some(([s, e, whole]) => offset >= s && offset < e && (INSIDE.has(d.rule) || (!whole && d.rule === "tap-target")));
     return hit ? soon(d) : d;
   });
-  return { html, diagnostics: out };
+  return { html, diagnostics: out, ignored: ignores.map((i) => i.entry) };
 }
 
 /**
