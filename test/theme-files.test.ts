@@ -45,8 +45,8 @@ describe("version ranges", () => {
   });
 
   test("outside the range says which Kerf to get", () => {
-    const d = checkRequires(">=0.18.0", "theme warm-local", "kerf.config.js", "0.17.2");
-    expect(d?.message).toBe("theme warm-local — made for Kerf >=0.18.0; this is Kerf 0.17.2");
+    const d = checkRequires(">=0.18.0", "theme harbour", "kerf.config.js", "0.17.2");
+    expect(d?.message).toBe("theme harbour — made for Kerf >=0.18.0; this is Kerf 0.17.2");
     expect(d?.suggestion).toContain(`@kerfcss/kerf@">=0.18.0"`);
     expect(checkRequires("^0.17.0", "x", "kerf.config.js", "0.17.2")).toBeUndefined();
     expect(checkRequires("soon", "x")?.message).toContain(`isn't a range of versions`);

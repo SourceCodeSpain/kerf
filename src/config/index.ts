@@ -231,7 +231,7 @@ export interface KerfConfig {
   /**
    * A theme made with defineTheme: its brand, fonts, palettes, colour roles,
    * type and components come first, and anything set here wins over them.
-   * `theme: warmLocal` after `import warmLocal from "<the theme's package>"`.
+   * `theme: harbour` after `import harbour from "<the theme's package>"`.
    */
   theme?: KerfTheme;
   /**
@@ -347,7 +347,7 @@ export interface KerfTheme {
   /** The Kerf versions it's made for, npm style: ">=0.17.0". */
   requires: string;
   meta: {
-    /** Lowercase letters, digits and hyphens: "warm-local". */
+    /** Lowercase letters, digits and hyphens: "harbour". */
     id: string;
     name: string;
     /** The theme's own version, semver: "1.0.0". */

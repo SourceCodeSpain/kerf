@@ -82,7 +82,7 @@ describe("what a theme may not set", () => {
   });
 
   test("format and meta", () => {
-    const messages = check({ ...theme, kerf: "2", meta: { id: "Warm Local", version: "1", license: "gpl" } }).map((d) => d.message);
+    const messages = check({ ...theme, kerf: "2", meta: { id: "Harbour Theme", version: "1", license: "gpl" } }).map((d) => d.message);
     expect(messages.join("\n")).toMatch(/made for theme format "2"; this Kerf reads format "1"/);
     for (const m of ["meta.id", "meta.name", "meta.version", "meta.author.name", "meta.license"]) {
       expect(messages.some((x) => x.includes(m))).toBe(true);
@@ -105,7 +105,7 @@ describe("kerf.config.js with a theme", () => {
 
   test("a theme that isn't an object says what it should be", async () => {
     const dir = await mkdtemp(join(tmpdir(), "kerf-theme-"));
-    await writeFile(join(dir, "kerf.config.mjs"), `export default { theme: "warm-local" };`);
+    await writeFile(join(dir, "kerf.config.mjs"), `export default { theme: "harbour" };`);
     await expect(loadConfig(dir)).rejects.toThrow(/theme must be a theme made with defineTheme/);
   });
 });

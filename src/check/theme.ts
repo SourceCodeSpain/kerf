@@ -47,7 +47,7 @@ export function checkTheme(theme: KerfTheme, file = "kerf.config.js"): Diagnosti
   if (!t.meta || typeof t.meta !== "object") err(`no meta: id, name, version, author and license`);
   else {
     if (typeof meta.id !== "string" || !/^[a-z][a-z0-9-]*$/.test(meta.id)) err(`meta.id — lowercase letters, digits and hyphens, starting with a letter, got ${json(meta.id)}`);
-    if (typeof meta.name !== "string" || !meta.name.trim()) err(`meta.name — the name people see, e.g. "Warm Local"`);
+    if (typeof meta.name !== "string" || !meta.name.trim()) err(`meta.name — the name people see, e.g. "Harbour"`);
     if (typeof meta.version !== "string" || !/^\d+\.\d+\.\d+(-[0-9a-z.-]+)?$/i.test(meta.version)) err(`meta.version — a semver version like "1.0.0", got ${json(meta.version)}`);
     if (!meta.author || typeof meta.author.name !== "string" || !meta.author.name.trim()) err(`meta.author.name — who made it`);
     if (!LICENSES.includes(meta.license as string)) err(`meta.license — ${LICENSES.join(", ")}, got ${json(meta.license)}`);
