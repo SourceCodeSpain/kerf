@@ -204,6 +204,12 @@ export interface ComponentDef {
 }
 
 export interface KerfConfig {
+  /**
+   * A theme made with defineTheme: its brand, fonts, palettes, colour roles,
+   * type and components come first, and anything set here wins over them.
+   * `theme: warmLocal` after `import warmLocal from "<the theme's package>"`.
+   */
+  theme?: KerfTheme;
   brand: {
     hue: number;
     chroma?: number;
@@ -285,6 +291,78 @@ export interface KerfConfig {
   css?: string;
 }
 
-export function defineConfig(config: KerfConfig): KerfConfig {
-  return config;
+/** The theme format this Kerf reads. A theme says which one it was made for in `kerf`. */
+export const THEME_FORMAT = "1";
+
+/**
+ * What a theme may set: the look (brand, fonts, palettes, colour roles,
+ * type sizes, components). The names templates write in s= (space values,
+ * text step names, widths, breakpoints, shadow 1 to 3) belong to Kerf, not
+ * the theme, so any template works with any theme.
+ */
+export interface KerfTheme {
+  /** The theme format it was made for: "1". */
+  kerf: typeof THEME_FORMAT;
+  meta: {
+    /** Lowercase letters, digits and hyphens: "warm-local". */
+    id: string;
+    name: string;
+    /** The theme's own version, semver: "1.0.0". */
+    version: string;
+    author: { name: string; url?: string };
+    license: "free" | "personal" | "commercial" | "extended";
+    description?: string;
+    /** Words for finding it: "restaurant", "editorial", "saas". */
+    tags?: string[];
+  };
+  brand: KerfConfig["brand"];
+  fonts?: KerfConfig["fonts"];
+  palettes?: KerfConfig["palettes"];
+  color?: KerfConfig["color"];
+  /** Sizes, not names: the step names stay Kerf's. */
+  text?: Pick<NonNullable<KerfConfig["text"]>, "base" | "ratio" | "mobileRatio" | "sizes">;
+  components?: KerfConfig["components"];
+  rules?: Pick<NonNullable<KerfConfig["rules"]>, "contrast">;
+}
+
+/** The keys a theme may have; anything else is reported, not used. */
+export const THEME_KEYS: ReadonlySet<string> = new Set(["kerf", "meta", "brand", "fonts", "palettes", "color", "text", "components", "rules"]);
+
+/** A config that takes its brand from a theme may leave brand out, or set only part of it. */
+export type KerfUserConfig =
+  | KerfConfig
+  | (Omit<KerfConfig, "brand" | "theme"> & { theme: KerfTheme; brand?: Partial<KerfConfig["brand"]> });
+
+/**
+ * The config with its theme put underneath: the theme's values first, the
+ * config's over them (per role, palette, font and component). The theme
+ * stays on `theme` for its name and checks. Doing it twice changes nothing.
+ */
+export function applyTheme(config: KerfUserConfig): KerfConfig {
+  const t = config.theme;
+  if (!t || typeof t !== "object") return config as KerfConfig;
+  const under = <T extends object>(a: T | undefined, b: T | undefined): T | undefined => (a || b ? { ...a, ...b } as T : undefined);
+  const out: KerfConfig = {
+    ...config,
+    brand: { ...t.brand, ...config.brand } as KerfConfig["brand"],
+  };
+  const fonts = under(t.fonts, config.fonts);
+  const palettes = under(t.palettes, config.palettes);
+  const color = under(t.color, config.color);
+  const components = under(t.components, config.components);
+  const rules = under(t.rules, config.rules);
+  const text = t.text || config.text ? { ...t.text, ...config.text, sizes: under(t.text?.sizes, config.text?.sizes) } : undefined;
+  if (text && !text.sizes) delete text.sizes;
+  for (const [key, value] of Object.entries({ fonts, palettes, color, components, rules, text })) {
+    if (value) (out as unknown as Record<string, unknown>)[key] = value;
+  }
+  return out;
+}
+
+export function defineConfig(config: KerfUserConfig): KerfConfig {
+  return applyTheme(config);
+}
+
+export function defineTheme(theme: KerfTheme): KerfTheme {
+  return theme;
 }

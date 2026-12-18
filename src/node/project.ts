@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { pathToFileURL } from "node:url";
 import { compile, expandIncludes, formatOf, hasIncludes, isPartial, type CompileResult, type SourceFile } from "../compiler/index.js";
 import { isJs, jsxInJs } from "../compiler/formats.js";
-import type { KerfConfig } from "../config/index.js";
+import { applyTheme, type KerfConfig, type KerfUserConfig } from "../config/index.js";
 import type { Diagnostic } from "../diagnostics.js";
 import { injectLiveScript } from "./live.js";
 import { KERF_JS } from "../runtime/script.js";
@@ -53,13 +53,17 @@ export async function loadConfig(cwd: string, explicit?: string): Promise<Loaded
     const hint = /Cannot find (package|module) '@kerfcss\/kerf'/.test(msg) ? ` (is Kerf installed? npm i -D @kerfcss/kerf)` : "";
     throw new ProjectError(`could not load ${display(cwd, path)}: ${msg}${hint}`);
   }
-  const config = mod.default as KerfConfig | undefined;
+  const raw = mod.default as KerfUserConfig | undefined;
   const name = display(cwd, path);
-  if (!config || typeof config !== "object") {
+  if (!raw || typeof raw !== "object") {
     throw new ProjectError(`${name} must export default defineConfig({ ... })`);
   }
+  if (raw.theme !== undefined && (typeof raw.theme !== "object" || raw.theme === null)) {
+    throw new ProjectError(`${name}: theme must be a theme made with defineTheme, imported from its package or file`);
+  }
+  const config: KerfConfig = applyTheme(raw);
   if (!config.brand || typeof config.brand.hue !== "number" || !Number.isFinite(config.brand.hue)) {
-    throw new ProjectError(`${name}: brand.hue must be a number (0–360), e.g. brand: { hue: 250 }`);
+    throw new ProjectError(`${name}: brand.hue must be a number (0–360), e.g. brand: { hue: 250 }, or come from a theme`);
   }
   if (config.brand.chroma !== undefined && !(config.brand.chroma >= 0)) {
     throw new ProjectError(`${name}: brand.chroma must be a number ≥ 0 (default 0.16)`);

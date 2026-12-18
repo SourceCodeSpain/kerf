@@ -1,5 +1,5 @@
-export { defineConfig } from "./config/index.js";
-export type { KerfConfig, ComponentDef, ComponentProps, RoleValue } from "./config/index.js";
+export { defineConfig, defineTheme, applyTheme, THEME_FORMAT } from "./config/index.js";
+export type { KerfConfig, KerfUserConfig, KerfTheme, ComponentDef, ComponentProps, RoleValue } from "./config/index.js";
 export * from "./color/index.js";
 export * from "./theme/index.js";
 export * from "./check/index.js";

@@ -1,6 +1,6 @@
 import { contrastRatio } from "../color/index.js";
 import { DEFAULT_SPACE, checkConfig, checkPair, checkTapTarget, requiredRatio } from "../check/index.js";
-import type { ComponentDef, ComponentProps, FontDef, KerfConfig } from "../config/index.js";
+import { applyTheme, type ComponentDef, type ComponentProps, type FontDef, type KerfConfig, type KerfUserConfig } from "../config/index.js";
 import { formatRatio, type Diagnostic } from "../diagnostics.js";
 import { MODES, resolveColor, stateRef, type Theme } from "../theme/index.js";
 import { closest, has } from "../util.js";
@@ -664,9 +664,10 @@ function recipeKeyProblem(component: string, key: string, value: unknown): Probl
  * scale, component recipes (values, contrast, hover states, tap targets).
  */
 export function buildSystem(
-  config: KerfConfig,
+  userConfig: KerfUserConfig,
   file = "kerf.config.js",
 ): { system?: System; diagnostics: Diagnostic[] } {
+  const config = applyTheme(userConfig);
   const { theme, diagnostics } = checkConfig(config, file);
   if (!theme) return { diagnostics };
 

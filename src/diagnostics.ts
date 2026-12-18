@@ -1,4 +1,4 @@
-export type Rule = "contrast" | "aria" | "lists" | "timing" | "tap-target" | "color-ref" | "config" | "syntax" | "forms" | "names" | "headings" | "lang" | "media" | "links" | "menus" | "dialogs" | "css" | "ids" | "zoom" | "focus" | "landmarks" | "keyboard" | "tables" | "commands" | "tabs" | "html" | "classes";
+export type Rule = "contrast" | "aria" | "lists" | "timing" | "tap-target" | "color-ref" | "config" | "theme" | "syntax" | "forms" | "names" | "headings" | "lang" | "media" | "links" | "menus" | "dialogs" | "css" | "ids" | "zoom" | "focus" | "landmarks" | "keyboard" | "tables" | "commands" | "tabs" | "html" | "classes";
 
 export interface Diagnostic {
   rule: Rule;
