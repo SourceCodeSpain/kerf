@@ -16,6 +16,7 @@ import {
   propsToAtoms,
   fontFiles,
   shadeVar,
+  shadeRef,
   validateAtom,
   isProblem,
   type Atom,
@@ -537,7 +538,7 @@ function rootVariables(mode: Mode, sys: System, shades: Map<string, Set<number>>
   vars.push(...shadowVariables(mode, sys));
   for (const [r, counts] of shades) {
     for (const n of [...counts].sort((a, b) => a - b)) {
-      const ref = stateRef(sys.theme.roles[r]![mode].ref, mode, n);
+      const ref = shadeRef(sys, r, mode, n);
       if (ref) vars.push(`${shadeVar(r, n)}: ${resolveColor(ref, sys.theme.palettes).css}`);
     }
   }

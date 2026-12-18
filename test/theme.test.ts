@@ -245,3 +245,20 @@ describe("round none", () => {
     expect(r.css).toContain("k-md-round-none");
   });
 });
+
+describe("dark-mode shades", () => {
+  const page = '<a href="/" s="button primary">Book</a>';
+  test("darken when lightening would fail the role's own text", () => {
+    const r = compile(
+      { brand: { hue: 38 }, color: { accent: { light: "brand.600", dark: "#b13c11" }, "on-accent": "#fff8ee" } },
+      [{ path: "a.html", source: page }],
+    );
+    expect(r.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  });
+  test("still lighten when they can", () => {
+    const r = compile({ brand: { hue: 250 } }, [{ path: "a.html", source: page }]);
+    const dark = r.css.slice(r.css.indexOf("prefers-color-scheme: dark"));
+    const v = (name: string) => Number(new RegExp(`${name}: oklch\\(([\\d.]+)%`).exec(dark)?.[1]);
+    expect(v("--k-accent-shade-1")).toBeGreaterThan(v("--k-accent"));
+  });
+});

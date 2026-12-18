@@ -2,7 +2,7 @@ import { contrastRatio } from "../color/index.js";
 import { DEFAULT_SPACE, checkConfig, checkPair, checkTapTarget, requiredRatio } from "../check/index.js";
 import { applyTheme, type ComponentDef, type ComponentProps, type FontDef, type FontFile, type KerfConfig, type KerfUserConfig, type ShadowLayer } from "../config/index.js";
 import { formatRatio, type Diagnostic } from "../diagnostics.js";
-import { MODES, resolveColor, stateRef, type Theme } from "../theme/index.js";
+import { MODES, resolveColor, shiftRef, stateRef, type Mode, type Theme } from "../theme/index.js";
 import { closest, has } from "../util.js";
 
 export { DEFAULT_SPACE };
@@ -114,6 +114,25 @@ export function fontFiles(sys: Pick<System, "fonts">): { path: string; name: str
     }
   }
   return out;
+}
+
+/**
+ * A role's hover (1) or active (2) shade. In dark mode shades lighten, away
+ * from the page, unless that would fail the contrast of the role's own text
+ * (on-accent on accent) and darkening wouldn't: then they darken, so a deep
+ * button with cream text stays readable when pointed at and pressed.
+ */
+export function shadeRef(sys: Pick<System, "theme" | "level">, role: string, mode: Mode, shades: number): string | undefined {
+  const own = sys.theme.roles[role]?.[mode];
+  if (!own) return undefined;
+  const ref = stateRef(own.ref, mode, shades);
+  const on = sys.theme.roles[`on-${role}`]?.[mode];
+  if (mode === "light" || !ref || !on) return ref;
+  const need = requiredRatio({ level: sys.level });
+  const reads = (r: string | undefined) => r !== undefined && contrastRatio(on.oklch, resolveColor(r, sys.theme.palettes).oklch) >= need;
+  // Decided on the active shade, so hover and active move the same way.
+  if (reads(stateRef(own.ref, mode, 2)) || !reads(shiftRef(own.ref, 2))) return ref;
+  return shiftRef(own.ref, shades);
 }
 
 /** The names `font` takes: your fonts, and headings when brand.headings is set. */
@@ -1036,7 +1055,7 @@ function checkComponent(name: string, def: ComponentDef, sys: System, file: stri
     const required = requiredRatio({ level: sys.level, large });
     for (const [state, n] of [["hover", shades], ["active", shades + 1]] as const) {
       for (const mode of MODES) {
-        const ref = stateRef(sys.theme.roles[bg]![mode].ref, mode, n);
+        const ref = shadeRef(sys, bg, mode, n);
         if (!ref) {
           out.push({
             rule: "contrast",
