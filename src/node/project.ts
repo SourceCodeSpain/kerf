@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { copyFile, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+import { FONT_DIR } from "../compiler/css.js";
 import { compile, expandIncludes, formatOf, hasIncludes, isPartial, type CompileResult, type SourceFile } from "../compiler/index.js";
 import { isJs, jsxInJs } from "../compiler/formats.js";
 import { applyTheme, type KerfConfig, type KerfUserConfig } from "../config/index.js";
@@ -225,6 +226,12 @@ export async function runProject(
     other.filter((f) => f.toLowerCase().endsWith(".css")).map(async (f) => ({ path: display(cwd, f), source: await read(f) })),
   );
   const result = compile(config, sources, display(cwd, loaded.path), stylesheets, { sourceAttrs });
+  // Fonts that come as files (a theme's): there, or the page would fall back without a word.
+  for (const f of result.fonts) {
+    if (existsSync(f.path)) continue;
+    result.diagnostics.push({ rule: "config", severity: "error", file: display(cwd, loaded.path), message: `fonts — a font file isn't there: ${f.path}` });
+    result.ok = false;
+  }
   const outputs = sources.map((s) => ({ source: s.path, output: join(paths.outDir, relative(paths.input, s.abs)) }));
   const written: string[] = [];
   const changed: string[] = [];
@@ -261,6 +268,12 @@ export async function runProject(
       if (changed.length > before && !f.toLowerCase().endsWith(".css")) markupChanged = true;
     }
     await put(paths.css, () => writeFile(paths.css, result.css), result.css);
+    // Font files next to the stylesheet, where its @font-face rules point.
+    for (const f of result.fonts) {
+      const to = join(dirname(paths.css), FONT_DIR, f.name);
+      const st = cache ? await stat(f.path) : undefined;
+      await put(to, () => copyFile(f.path, to), st && `${st.size}:${st.mtimeMs}`);
+    }
     // What tabs need in the browser, next to the stylesheet, when a page uses them.
     if (/\.k-tabs\b/.test(result.css)) {
       const js = join(dirname(paths.css), "kerf.js");

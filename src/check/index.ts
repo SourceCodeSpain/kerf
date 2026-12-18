@@ -3,7 +3,7 @@ import { applyTheme, type KerfConfig, type KerfUserConfig } from "../config/inde
 import type { Diagnostic } from "../diagnostics.js";
 import { resolveTheme, type Theme } from "../theme/index.js";
 import { checkThemeContrast } from "./contrast.js";
-import { checkTheme } from "./theme.js";
+import { checkRequires, checkTheme } from "./theme.js";
 
 export * from "./contrast.js";
 export * from "./tap-target.js";
@@ -21,6 +21,10 @@ export interface ConfigCheck {
 export function checkConfig(userConfig: KerfUserConfig, file = "kerf.config.js"): ConfigCheck {
   const config: KerfConfig = applyTheme(userConfig);
   const themeDiagnostics = config.theme ? checkTheme(config.theme, file) : [];
+  if (config.requires !== undefined) {
+    const d = checkRequires(config.requires, file, file, undefined, "config");
+    if (d) themeDiagnostics.unshift(d);
+  }
   let theme: Theme;
   try {
     theme = resolveTheme(config);

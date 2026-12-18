@@ -15,3 +15,4 @@ export {
   pointsAt,
 } from "./compiler/index.js";
 export type { CompileResult, SourceFile, System, Atom, Item, Usage, Format, Expanded, IncludeHost, Locate } from "./compiler/index.js";
+export { KERF_VERSION, satisfies } from "./version.js";

@@ -134,7 +134,7 @@ describe("fonts", () => {
     expect(bad.diagnostics.map((d) => d.message)).toEqual([
       "fonts.Serif — a font name is lowercase letters, digits and hyphens, starting with a letter (it's the word after font in s=)",
       `fonts.Serif.family — the font's family name, e.g. "Archivo", got ""`,
-      `fonts.Serif.files[0].src — the URL the file is served at, e.g. "/fonts/archivo.woff2", got ""`,
+      `fonts.Serif.files[0].src — the URL the file is served at, e.g. "/fonts/archivo.woff2" (or file, the font file itself), got ""`,
     ]);
   });
 });

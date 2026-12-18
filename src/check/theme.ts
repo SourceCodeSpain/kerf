@@ -1,5 +1,6 @@
 import { THEME_FORMAT, THEME_KEYS, type KerfTheme } from "../config/index.js";
 import type { Diagnostic } from "../diagnostics.js";
+import { KERF_VERSION, satisfies } from "../version.js";
 
 const LICENSES = ["free", "personal", "commercial", "extended"];
 
@@ -37,6 +38,12 @@ export function checkTheme(theme: KerfTheme, file = "kerf.config.js"): Diagnosti
       t.kerf === undefined ? `kerf: "${THEME_FORMAT}"` : undefined,
     );
   }
+  if (typeof t.requires !== "string" || !t.requires.trim()) {
+    err(`no requires: the Kerf versions it's made for`, KERF_VERSION ? `requires: ">=${KERF_VERSION}"` : `requires: ">=0.17.0"`);
+  } else {
+    const d = checkRequires(t.requires, `theme ${name}`, file);
+    if (d) out.push(d);
+  }
   if (!t.meta || typeof t.meta !== "object") err(`no meta: id, name, version, author and license`);
   else {
     if (typeof meta.id !== "string" || !/^[a-z][a-z0-9-]*$/.test(meta.id)) err(`meta.id — lowercase letters, digits and hyphens, starting with a letter, got ${json(meta.id)}`);
@@ -59,4 +66,17 @@ export function checkTheme(theme: KerfTheme, file = "kerf.config.js"): Diagnosti
     if (key !== "contrast") err(`can't set rules.${key}: only rules.contrast, the level its colours are made for`);
   }
   return out;
+}
+
+/**
+ * A range of Kerf versions (a theme's or a template's requires) against this
+ * Kerf. Nothing when it fits, or when this Kerf doesn't know its version.
+ */
+export function checkRequires(range: unknown, who: string, file = "kerf.config.js", version = KERF_VERSION, rule: "theme" | "config" = "theme"): Diagnostic | undefined {
+  const at = (message: string, suggestion?: string): Diagnostic => ({ rule, severity: "error", file, message: `${who} — ${message}`, suggestion });
+  if (typeof range !== "string" || satisfies("0.0.0", range) === undefined) {
+    return at(`requires ${JSON.stringify(range)} isn't a range of versions; write it like ">=0.17.0" or "^0.17.0"`);
+  }
+  if (!version || satisfies(version, range)) return undefined;
+  return at(`made for Kerf ${range}; this is Kerf ${version}`, `npm i -D @kerfcss/kerf@"${range}" (or the kerf binary of such a version)`);
 }

@@ -7,6 +7,7 @@ import { loadConfig } from "../src/node/project.js";
 
 const theme = defineTheme({
   kerf: "1",
+  requires: ">=0.16.0",
   meta: { id: "test-warm", name: "Test Warm", version: "1.0.0", author: { name: "Kerf" }, license: "free", tags: ["test"] },
   brand: { hue: 40, chroma: 0.15, radius: 8, font: "Georgia" },
   palettes: { teal: { hue: 185, chroma: 0.09 } },

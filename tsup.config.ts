@@ -1,4 +1,8 @@
+import { readFileSync } from "node:fs";
 import { defineConfig } from "tsup";
+
+// Kerf knows its own version, for themes and templates that say which Kerf they need.
+const define = { __KERF_VERSION__: JSON.stringify(JSON.parse(readFileSync("package.json", "utf8")).version) };
 
 export default defineConfig([
   {
@@ -6,6 +10,7 @@ export default defineConfig([
     format: ["esm"],
     dts: true,
     target: "node20",
+    define,
   },
   // In the browser: import "@kerfcss/kerf/tabs" in a bundled app.
   {
@@ -21,6 +26,7 @@ export default defineConfig([
     format: ["esm", "cjs"],
     dts: true,
     target: "node20",
+    define,
     splitting: false,
     // parse5 and entities ship ESM only: bundle them so require() works on every Node 20.
     noExternal: ["parse5", "entities"],

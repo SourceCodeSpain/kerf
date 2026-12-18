@@ -1,6 +1,6 @@
 import { contrastRatio } from "../color/index.js";
 import { DEFAULT_SPACE, checkConfig, checkPair, checkTapTarget, requiredRatio } from "../check/index.js";
-import { applyTheme, type ComponentDef, type ComponentProps, type FontDef, type KerfConfig, type KerfUserConfig, type ShadowLayer } from "../config/index.js";
+import { applyTheme, type ComponentDef, type ComponentProps, type FontDef, type FontFile, type KerfConfig, type KerfUserConfig, type ShadowLayer } from "../config/index.js";
 import { formatRatio, type Diagnostic } from "../diagnostics.js";
 import { MODES, resolveColor, stateRef, type Theme } from "../theme/index.js";
 import { closest, has } from "../util.js";
@@ -68,6 +68,48 @@ export const MAX_CLAMP = 10;
 
 /** `shadow 1` (a hint of lift) to `shadow 3` (a panel floating over the page). */
 export const SHADOWS = [1, 2, 3] as const;
+
+/**
+ * A font's `file` as an absolute path: a file: URL (from import.meta.url) or
+ * an absolute path on any OS. Undefined for anything else. No node:url, so
+ * the compiler still runs in a browser.
+ */
+export function fontFilePath(file: unknown): string | undefined {
+  const href = file instanceof URL ? file.href : typeof file === "string" ? file.trim() : undefined;
+  if (!href) return undefined;
+  if (/^file:/i.test(href)) {
+    let path: string;
+    try {
+      path = decodeURIComponent(new URL(href).pathname);
+    } catch {
+      return undefined;
+    }
+    // file:///C:/fonts/x.woff2 → C:/fonts/x.woff2
+    return /^\/[a-z]:\//i.test(path) ? path.slice(1) : path;
+  }
+  return /^(\/|[a-z]:[\\/]|\\\\)/i.test(href) ? href : undefined;
+}
+
+/**
+ * Every font file the config gives as a file, with the name it's served under
+ * (kerf-fonts/<name>): the font's name in `fonts` and the file's own name.
+ */
+export function fontFiles(sys: Pick<System, "fonts">): { path: string; name: string; font: FontFile }[] {
+  const out: { path: string; name: string; font: FontFile }[] = [];
+  const taken = new Set<string>();
+  for (const [key, def] of Object.entries(sys.fonts)) {
+    for (const f of def?.files ?? []) {
+      const path = fontFilePath(f?.file);
+      if (!path) continue;
+      const base = (path.split(/[\\/]/).pop() ?? "font").replace(/[^\w.-]+/g, "-");
+      let name = `${key}-${base}`;
+      for (let n = 2; taken.has(name); n++) name = `${key}-${n}-${base}`;
+      taken.add(name);
+      out.push({ path, name, font: f });
+    }
+  }
+  return out;
+}
 
 /** The names `font` takes: your fonts, and headings when brand.headings is set. */
 export function fontNames(sys: Pick<System, "fonts" | "headings">): string[] {
@@ -770,8 +812,16 @@ export function buildSystem(
       diagnostics.push(err(`${at}.family — the font's family name, e.g. "Archivo", got ${json(f?.family)}`));
     }
     for (const [i, file] of (f?.files ?? []).entries()) {
-      if (typeof file?.src !== "string" || !file.src.trim() || /["'()\s]/.test(file.src)) {
-        diagnostics.push(err(`${at}.files[${i}].src — the URL the file is served at, e.g. "/fonts/archivo.woff2", got ${json(file?.src)}`));
+      if (file?.file !== undefined) {
+        if (file.src !== undefined) diagnostics.push(err(`${at}.files[${i}] — src or file, not both: file is copied and gets its own URL`));
+        if (!fontFilePath(file.file)) {
+          diagnostics.push(err(
+            `${at}.files[${i}].file — the font file: a file: URL or an absolute path, got ${json(String(file.file))}`,
+            `new URL("./fonts/<name>.woff2", import.meta.url)`,
+          ));
+        }
+      } else if (typeof file?.src !== "string" || !file.src.trim() || /["'()\s]/.test(file.src)) {
+        diagnostics.push(err(`${at}.files[${i}].src — the URL the file is served at, e.g. "/fonts/archivo.woff2" (or file, the font file itself), got ${json(file?.src)}`));
       }
     }
     if (f?.generic !== undefined && !["sans-serif", "serif", "monospace"].includes(f.generic)) {

@@ -1,4 +1,5 @@
 import { readFile, stat } from "node:fs/promises";
+import { dirname, relative, sep } from "node:path";
 import { buildCss, cssVars, emptyUsage, mergeUsage, type Usage } from "../compiler/css.js";
 import { checkStylesheet } from "../compiler/stylesheet.js";
 import { formatOf, formatOfSource, isJs } from "../compiler/formats.js";
@@ -85,7 +86,14 @@ export async function kerfStylesheet(
   const diagnostics = checkStylesheet(source.replace(DIRECTIVE, ""), display(s.root, file), s.system, s.loaded.config.rules?.css ?? "warning");
   if (!source.match(DIRECTIVE)) return { css: source, diagnostics, read: [] };
   const { usage, read } = await projectUsage(s, skip);
-  const generated = buildCss(usage, s.system);
+  // A font that comes as a file: a path from this stylesheet, which the bundler
+  // (webpack, Turbopack, PostCSS's) copies and hashes like any url() in it.
+  const generated = buildCss(usage, s.system, {
+    fontUrl: (f) => {
+      const r = relative(dirname(file), f.path).split(sep).join("/");
+      return r.startsWith(".") ? r : `./${r}`;
+    },
+  });
   let first = true;
   const css = source.replace(DIRECTIVE, () => (first ? ((first = false), generated) : ""));
   return { css, diagnostics, read, generated };

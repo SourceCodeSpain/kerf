@@ -14,6 +14,7 @@ import {
   TRACKING_EM,
   MAX_WORDS,
   propsToAtoms,
+  fontFiles,
   shadeVar,
   validateAtom,
   isProblem,
@@ -425,11 +426,15 @@ const fontFormat = (src: string) =>
 const face = (decls: string[]) => `@font-face {\n${decls.map((d) => `  ${d};`).join("\n")}\n}`;
 
 /** @font-face for each file, and the fallback resized to the font's metrics. */
-export function fontFaceRules(sys: System): string[] {
+export function fontFaceRules(sys: System, options: CssOptions = {}): string[] {
   const out: string[] = [];
+  const files = new Map(fontFiles(sys).map((f) => [f.font, f]));
   for (const def of Object.values(sys.fonts)) {
     for (const f of def.files ?? []) {
-      const decls = [`font-family: ${quoteFamily(def.family)}`, `src: url("${f.src}") format("${fontFormat(f.src)}")`];
+      const own = files.get(f);
+      const src = own ? (options.fontUrl ?? defaultFontUrl)(own) : f.src;
+      if (!src) continue;
+      const decls = [`font-family: ${quoteFamily(def.family)}`, `src: url("${src}") format("${fontFormat(own?.path ?? src)}")`];
       if (f.style) decls.push(`font-style: ${f.style}`);
       if (f.weight !== undefined) decls.push(`font-weight: ${f.weight}`);
       if (f.stretch) decls.push(`font-stretch: ${f.stretch}`);
@@ -1062,13 +1067,25 @@ function moreContrastRules(sys: System): string[] {
   return inner.length ? [`@media (prefers-contrast: more) {\n${inner.join("\n").replace(/^/gm, "  ")}\n}`] : [];
 }
 
-export function buildCss(usage: Usage, sys: System): string {
+export interface CssOptions {
+  /**
+   * The URL a font given as a file gets in @font-face. Default: kerf-fonts/
+   * next to the stylesheet (kerf build copies it there).
+   */
+  fontUrl?: (file: { path: string; name: string }) => string;
+}
+
+/** Where kerf build puts a font file, relative to the stylesheet. */
+export const FONT_DIR = "kerf-fonts";
+const defaultFontUrl = (f: { name: string }) => `${FONT_DIR}/${f.name}`;
+
+export function buildCss(usage: Usage, sys: System, options: CssOptions = {}): string {
   const usesProse = usage.atoms.has("k-prose");
   const ring = has(sys.theme.roles, "focus") ? "var(--k-focus)" : has(sys.theme.roles, "accent") ? "var(--k-accent)" : "var(--k-text)";
   const shades = usedShades(usage, sys);
   const dark = rootVariables("dark", sys, shades);
   const blocks: string[] = [
-    ...fontFaceRules(sys),
+    ...fontFaceRules(sys, options),
     rule(":root", [
       "color-scheme: light dark",
       ...rootVariables("light", sys, shades),

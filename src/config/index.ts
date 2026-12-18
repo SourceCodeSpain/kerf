@@ -139,8 +139,15 @@ export interface ComponentProps {
 
 /** One file of a font: where it's served, and which weights, styles and widths it holds. */
 export interface FontFile {
-  /** The URL the file is served at, e.g. "/fonts/archivo.woff2". */
-  src: string;
+  /** The URL the file is served at, e.g. "/fonts/archivo.woff2". Or give `file`. */
+  src?: string;
+  /**
+   * The font file itself, for fonts that come with a theme:
+   * `new URL("./fonts/fraunces.woff2", import.meta.url)`, or an absolute path.
+   * `kerf build` copies it next to the stylesheet (kerf-fonts/), and Vite,
+   * Next.js and PostCSS bundle it like any file a stylesheet points at.
+   */
+  file?: string | URL;
   /** "400", or a range for a variable font: "400 800". */
   weight?: string | number;
   style?: "normal" | "italic";
@@ -227,6 +234,12 @@ export interface KerfConfig {
    * `theme: warmLocal` after `import warmLocal from "<the theme's package>"`.
    */
   theme?: KerfTheme;
+  /**
+   * The Kerf versions this project is made for, npm style: ">=0.17.0",
+   * "^0.17.0". A template sets it, so a Kerf outside it says so before
+   * anything else.
+   */
+  requires?: string;
   brand: {
     hue: number;
     chroma?: number;
@@ -331,6 +344,8 @@ export const THEME_FORMAT = "1";
 export interface KerfTheme {
   /** The theme format it was made for: "1". */
   kerf: typeof THEME_FORMAT;
+  /** The Kerf versions it's made for, npm style: ">=0.17.0". */
+  requires: string;
   meta: {
     /** Lowercase letters, digits and hyphens: "warm-local". */
     id: string;
@@ -355,7 +370,7 @@ export interface KerfTheme {
 }
 
 /** The keys a theme may have; anything else is reported, not used. */
-export const THEME_KEYS: ReadonlySet<string> = new Set(["kerf", "meta", "brand", "fonts", "palettes", "color", "text", "components", "shadows", "rules"]);
+export const THEME_KEYS: ReadonlySet<string> = new Set(["kerf", "requires", "meta", "brand", "fonts", "palettes", "color", "text", "components", "shadows", "rules"]);
 
 /** A config that takes its brand from a theme may leave brand out, or set only part of it. */
 export type KerfUserConfig =
