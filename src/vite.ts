@@ -113,7 +113,8 @@ export default function kerf(options: KerfPluginOptions = {}): Plugin {
   /** Rebuild the stylesheet; in dev, tell Vite it changed. */
   function refreshCss() {
     if (!system) return;
-    const next = buildCss(mergeUsage([...pages.values()].map((p) => p.usage)), system);
+    // A font that comes as a file: its absolute path, which Vite bundles (or serves in dev) like any url().
+    const next = buildCss(mergeUsage([...pages.values()].map((p) => p.usage)), system, { fontUrl: (f) => f.path.split("\\").join("/") });
     if (next === css) return;
     css = next;
     // The stylesheet can be in the graph several times ("?direct" for <link>,

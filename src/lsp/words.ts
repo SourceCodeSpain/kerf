@@ -16,6 +16,7 @@ import {
   TEXT_ALIGN,
   isKeywordProp,
   type System,
+  fontNames,
 } from "../compiler/system.js";
 import type { KerfConfig } from "../config/index.js";
 import { has } from "../util.js";
@@ -85,13 +86,13 @@ function valuesFor(prop: string, sys: System): string[] | undefined {
   if (prop === "delay") return ["100", "200", "300", "500"];
   if (prop === "duration") return ["600", "1200", "1600", "2000"];
   if (prop === "cols") return ["1:1", "2:1", "1:2", "3:2", "2:3", "1:auto", "auto:1"];
-  if (prop === "font") return Object.keys(sys.fonts);
+  if (prop === "font") return fontNames(sys);
   if (prop === "max" || prop === "height" || prop === "min-height") return sys.widths.map(String);
   if ((GRID_PROPS as readonly string[]).includes(prop)) return Array.from({ length: MAX_COLUMNS }, (_, i) => String(i + 1));
   if (prop === "shadow") return SHADOWS.map(String);
   if (isKeywordProp(prop)) return [...KEYWORD_PROPS[prop]];
   if (prop === "ratio") return ["16:9", "4:3", "3:2", "1:1", "21:9", "9:16"];
-  if (prop === "round") return ["lg", "full"];
+  if (prop === "round") return ["lg", "full", "none"];
   if (prop === "parallax") return ["8", "12", "16"];
   return undefined;
 }
@@ -121,11 +122,11 @@ export function groups(value: string, sys: System): Token[][] {
       out.push([t, ts[++i]!]);
     } else if (next && bare === "cols" && /^(\d|auto)/.test(next.text)) {
       out.push([t, ts[++i]!]);
-    } else if (next && bare === "font" && has(sys.fonts, next.text)) {
+    } else if (next && bare === "font" && fontNames(sys).includes(next.text)) {
       out.push([t, ts[++i]!]);
     } else if (next && bare === "reveal" && (next.text === "open" || next.text === "line")) {
       out.push([t, ts[++i]!]);
-    } else if (next && bare === "round" && (next.text === "full" || next.text === "lg")) {
+    } else if (next && bare === "round" && (next.text === "full" || next.text === "lg" || next.text === "none")) {
       out.push([t, ts[++i]!]);
     } else if (next && bare === "parallax" && isNumber(next.text)) {
       out.push([t, ts[++i]!]);
@@ -217,7 +218,7 @@ const PROP_DETAIL: Record<string, string> = {
   align: "line children up across the layout",
   justify: "spread children along the layout",
   ratio: "a fixed shape (aspect ratio)",
-  round: "corners: the brand radius, lg, or full",
+  round: "corners: the brand radius, lg, full, or none",
   size: "width and height, from the space scale",
   fit: "as many columns as fit, each at least this wide",
   delay: "milliseconds before enter starts",
@@ -251,7 +252,7 @@ function words(sys: System): Completion[] {
   const out: Completion[] = [];
   for (const name of Object.keys(sys.components)) out.push({ label: name, kind: "component", detail: "component", rank: 1 });
   for (const f of FLAGS) out.push({ label: f, kind: "word", detail: FLAG_DETAIL[f], rank: 2 });
-  for (const p of [...NUMBER_PROPS, ...Object.keys(KEYWORD_PROPS), "ratio", "cols", ...(Object.keys(sys.fonts).length ? ["font"] : [])]) {
+  for (const p of [...NUMBER_PROPS, ...Object.keys(KEYWORD_PROPS), "ratio", "cols", ...(fontNames(sys).length ? ["font"] : [])]) {
     out.push({ label: p, kind: "word", detail: PROP_DETAIL[p], again: true, rank: 2 });
   }
   out.push({ label: "round", kind: "word", detail: PROP_DETAIL.round, rank: 2 });
@@ -291,7 +292,7 @@ export function completionsAt(value: string, cursor: number, sys: System): { ite
   // (pad 16|) means the prop is done.
   const pending = prev && valuesFor(prevBare, sys);
   const done = before.length >= 2 && valuesFor(split(before.at(-2)!.text)[1], sys)?.includes(prev!.text);
-  if (pending && !done && (prevBare !== "round" || !typed || "full".startsWith(typed))) {
+  if (pending && !done && (prevBare !== "round" || !typed || "full".startsWith(typed) || "none".startsWith(typed))) {
     const items: Completion[] = pending.map((v, i) => ({
       label: v,
       kind: "value",

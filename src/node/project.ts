@@ -3,9 +3,10 @@ import { existsSync } from "node:fs";
 import { copyFile, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+import { FONT_DIR } from "../compiler/css.js";
 import { compile, expandIncludes, formatOf, hasIncludes, isPartial, type CompileResult, type SourceFile } from "../compiler/index.js";
 import { isJs, jsxInJs } from "../compiler/formats.js";
-import type { KerfConfig } from "../config/index.js";
+import { applyTheme, type KerfConfig, type KerfUserConfig } from "../config/index.js";
 import type { Diagnostic } from "../diagnostics.js";
 import { injectLiveScript } from "./live.js";
 import { KERF_JS } from "../runtime/script.js";
@@ -53,13 +54,17 @@ export async function loadConfig(cwd: string, explicit?: string): Promise<Loaded
     const hint = /Cannot find (package|module) '@kerfcss\/kerf'/.test(msg) ? ` (is Kerf installed? npm i -D @kerfcss/kerf)` : "";
     throw new ProjectError(`could not load ${display(cwd, path)}: ${msg}${hint}`);
   }
-  const config = mod.default as KerfConfig | undefined;
+  const raw = mod.default as KerfUserConfig | undefined;
   const name = display(cwd, path);
-  if (!config || typeof config !== "object") {
+  if (!raw || typeof raw !== "object") {
     throw new ProjectError(`${name} must export default defineConfig({ ... })`);
   }
+  if (raw.theme !== undefined && (typeof raw.theme !== "object" || raw.theme === null)) {
+    throw new ProjectError(`${name}: theme must be a theme made with defineTheme, imported from its package or file`);
+  }
+  const config: KerfConfig = applyTheme(raw);
   if (!config.brand || typeof config.brand.hue !== "number" || !Number.isFinite(config.brand.hue)) {
-    throw new ProjectError(`${name}: brand.hue must be a number (0–360), e.g. brand: { hue: 250 }`);
+    throw new ProjectError(`${name}: brand.hue must be a number (0–360), e.g. brand: { hue: 250 }, or come from a theme`);
   }
   if (config.brand.chroma !== undefined && !(config.brand.chroma >= 0)) {
     throw new ProjectError(`${name}: brand.chroma must be a number ≥ 0 (default 0.16)`);
@@ -221,6 +226,12 @@ export async function runProject(
     other.filter((f) => f.toLowerCase().endsWith(".css")).map(async (f) => ({ path: display(cwd, f), source: await read(f) })),
   );
   const result = compile(config, sources, display(cwd, loaded.path), stylesheets, { sourceAttrs });
+  // Fonts that come as files (a theme's): there, or the page would fall back without a word.
+  for (const f of result.fonts) {
+    if (existsSync(f.path)) continue;
+    result.diagnostics.push({ rule: "config", severity: "error", file: display(cwd, loaded.path), message: `fonts — a font file isn't there: ${f.path}` });
+    result.ok = false;
+  }
   const outputs = sources.map((s) => ({ source: s.path, output: join(paths.outDir, relative(paths.input, s.abs)) }));
   const written: string[] = [];
   const changed: string[] = [];
@@ -257,6 +268,12 @@ export async function runProject(
       if (changed.length > before && !f.toLowerCase().endsWith(".css")) markupChanged = true;
     }
     await put(paths.css, () => writeFile(paths.css, result.css), result.css);
+    // Font files next to the stylesheet, where its @font-face rules point.
+    for (const f of result.fonts) {
+      const to = join(dirname(paths.css), FONT_DIR, f.name);
+      const st = cache ? await stat(f.path) : undefined;
+      await put(to, () => copyFile(f.path, to), st && `${st.size}:${st.mtimeMs}`);
+    }
     // What tabs need in the browser, next to the stylesheet, when a page uses them.
     if (/\.k-tabs\b/.test(result.css)) {
       const js = join(dirname(paths.css), "kerf.js");

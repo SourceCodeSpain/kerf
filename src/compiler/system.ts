@@ -1,12 +1,17 @@
 import { contrastRatio } from "../color/index.js";
 import { DEFAULT_SPACE, checkConfig, checkPair, checkTapTarget, requiredRatio } from "../check/index.js";
-import type { ComponentDef, ComponentProps, FontDef, KerfConfig } from "../config/index.js";
+import { applyTheme, type ComponentDef, type ComponentProps, type FontDef, type FontFile, type KerfConfig, type KerfUserConfig, type ShadowLayer } from "../config/index.js";
 import { formatRatio, type Diagnostic } from "../diagnostics.js";
-import { MODES, resolveColor, stateRef, type Theme } from "../theme/index.js";
+import { MODES, resolveColor, shiftRef, stateRef, type Mode, type Theme } from "../theme/index.js";
 import { closest, has } from "../util.js";
 
 export { DEFAULT_SPACE };
-export const DEFAULT_TEXT_STEPS = ["xs", "sm", "base", "lg", "xl", "2xl", "3xl"];
+/**
+ * Kerf's text steps. 4xl to 6xl are display sizes, for headlines: with the
+ * default ratio they're 49, 61 and 76px; a theme's ratio can take 6xl past
+ * 100px, and mobileRatio keeps it in proportion on a phone.
+ */
+export const DEFAULT_TEXT_STEPS = ["xs", "sm", "base", "lg", "xl", "2xl", "3xl", "4xl", "5xl", "6xl"];
 export const DEFAULT_RADIUS = 4;
 
 export const SPACE_PROPS = [
@@ -68,6 +73,80 @@ export const MAX_CLAMP = 10;
 
 /** `shadow 1` (a hint of lift) to `shadow 3` (a panel floating over the page). */
 export const SHADOWS = [1, 2, 3] as const;
+
+/**
+ * A font's `file` as an absolute path: a file: URL (from import.meta.url) or
+ * an absolute path on any OS. Undefined for anything else. No node:url, so
+ * the compiler still runs in a browser.
+ */
+export function fontFilePath(file: unknown): string | undefined {
+  const href = file instanceof URL ? file.href : typeof file === "string" ? file.trim() : undefined;
+  if (!href) return undefined;
+  if (/^file:/i.test(href)) {
+    let path: string;
+    try {
+      path = decodeURIComponent(new URL(href).pathname);
+    } catch {
+      return undefined;
+    }
+    // file:///C:/fonts/x.woff2 → C:/fonts/x.woff2
+    return /^\/[a-z]:\//i.test(path) ? path.slice(1) : path;
+  }
+  return /^(\/|[a-z]:[\\/]|\\\\)/i.test(href) ? href : undefined;
+}
+
+/**
+ * Every font file the config gives as a file, with the name it's served under
+ * (kerf-fonts/<name>): the font's name in `fonts` and the file's own name.
+ */
+export function fontFiles(sys: Pick<System, "fonts">): { path: string; name: string; font: FontFile }[] {
+  const out: { path: string; name: string; font: FontFile }[] = [];
+  const taken = new Set<string>();
+  for (const [key, def] of Object.entries(sys.fonts)) {
+    for (const f of def?.files ?? []) {
+      const path = fontFilePath(f?.file);
+      if (!path) continue;
+      const base = (path.split(/[\\/]/).pop() ?? "font").replace(/[^\w.-]+/g, "-");
+      let name = `${key}-${base}`;
+      for (let n = 2; taken.has(name); n++) name = `${key}-${n}-${base}`;
+      taken.add(name);
+      out.push({ path, name, font: f });
+    }
+  }
+  return out;
+}
+
+/**
+ * A role's hover (1) or active (2) shade. In dark mode shades lighten, away
+ * from the page, unless that would fail the contrast of the role's own text
+ * (on-accent on accent) and darkening wouldn't: then they darken, so a deep
+ * button with cream text stays readable when pointed at and pressed.
+ */
+export function shadeRef(sys: Pick<System, "theme" | "level">, role: string, mode: Mode, shades: number): string | undefined {
+  const own = sys.theme.roles[role]?.[mode];
+  if (!own) return undefined;
+  const ref = stateRef(own.ref, mode, shades);
+  const on = sys.theme.roles[`on-${role}`]?.[mode];
+  if (mode === "light" || !ref || !on) return ref;
+  const need = requiredRatio({ level: sys.level });
+  const reads = (r: string | undefined) => r !== undefined && contrastRatio(on.oklch, resolveColor(r, sys.theme.palettes).oklch) >= need;
+  // Decided on the active shade, so hover and active move the same way.
+  if (reads(stateRef(own.ref, mode, 2)) || !reads(shiftRef(own.ref, 2))) return ref;
+  return shiftRef(own.ref, shades);
+}
+
+/** The names `font` takes: your fonts, and headings when brand.headings is set. */
+export function fontNames(sys: Pick<System, "fonts" | "headings">): string[] {
+  const names = Object.keys(sys.fonts);
+  return sys.headings && !names.includes("headings") ? [...names, "headings"] : names;
+}
+
+/** Kerf's shadows, when the config and theme leave a level out. */
+export const DEFAULT_SHADOWS: Record<1 | 2 | 3, ShadowLayer[]> = {
+  1: [{ y: 1, blur: 2, alpha: 0.08 }, { y: 1, blur: 3, alpha: 0.06 }],
+  2: [{ y: 2, blur: 4, alpha: 0.06 }, { y: 6, blur: 16, alpha: 0.1 }],
+  3: [{ y: 4, blur: 8, alpha: 0.06 }, { y: 16, blur: 40, alpha: 0.16 }],
+};
 
 /** Props that take a number: spacing, widths (`max 1024`), heights (`height 480`), grid columns and shadows. */
 export const NUMBER_PROPS = [...SPACE_PROPS, "max", "height", "min-height", ...GRID_PROPS, "clamp", "shadow", "size", "fit", "delay", "duration"] as const;
@@ -146,8 +225,8 @@ export const DEFAULT_WIDTHS = [320, 480, 640, 768, 1024, 1280];
 export const RATIO = /^([1-9]\d{0,3})[:/-]([1-9]\d{0,3})$/;
 /** `cols 3:2`, `cols 1:auto`, `cols 320:1`: grid tracks, each a share (1 to 12), auto, or a width from the width scale. */
 export const COLS = /^(?:[1-9]\d*|auto)(?::(?:[1-9]\d*|auto)){1,5}$/;
-/** `round` uses the brand radius; `round full` makes a circle or pill. */
-export const ROUNDS = ["brand", "lg", "full"] as const;
+/** `round` uses the brand radius; `round full` makes a circle or pill; `round none` takes the corners away (a photograph that runs to the edge of the screen). */
+export const ROUNDS = ["brand", "lg", "full", "none"] as const;
 export type Round = (typeof ROUNDS)[number];
 
 /**
@@ -315,6 +394,40 @@ export const DEFAULT_COMPONENTS: Record<string, ComponentDef> = {
  * one in the same place relative to "base". Components you define yourself
  * are checked as written.
  */
+/**
+ * Kerf's components fitted to the scales, then the config's. A component in
+ * the config replaces Kerf's of the same name; one that comes from a theme
+ * changes it instead, prop by prop and variant by variant, so a theme can
+ * write `button: { base: { round: "full" } }` and keep everything else.
+ */
+function assembleComponents(config: KerfConfig, space: number[], steps: string[]): Record<string, ComponentDef> {
+  const out: Record<string, ComponentDef> = Object.fromEntries(Object.entries(DEFAULT_COMPONENTS).map(([n, d]) => [n, fitDefault(d, space, steps)]));
+  for (const [name, def] of Object.entries(config.components ?? {})) {
+    const kerf = out[name];
+    const fromTheme = def !== undefined && def === config.theme?.components?.[name];
+    out[name] = kerf && fromTheme ? mergeComponent(kerf, def) : def;
+  }
+  return out;
+}
+
+/** A theme's changes over one of Kerf's components. */
+export function mergeComponent(kerf: ComponentDef, theme: ComponentDef): ComponentDef {
+  const props = (a: ComponentProps = {}, b: ComponentProps = {}): ComponentProps => {
+    const out: ComponentProps = { ...a, ...b };
+    // Corners are set by round or radius: the theme's word wins over Kerf's.
+    if (b.round !== undefined && b.radius === undefined) delete out.radius;
+    if (b.radius !== undefined && b.round === undefined) delete out.round;
+    return out;
+  };
+  const names = new Set([...Object.keys(kerf.variants ?? {}), ...Object.keys(theme.variants ?? {})]);
+  return {
+    ...kerf,
+    ...theme,
+    base: props(kerf.base, theme.base),
+    ...(names.size && { variants: Object.fromEntries([...names].map((v) => [v, props(kerf.variants?.[v], theme.variants?.[v])])) }),
+  };
+}
+
 export function fitDefault(def: ComponentDef, space: number[], steps: string[]): ComponentDef {
   const nearest = (n: number) =>
     space.length && !space.includes(n)
@@ -369,6 +482,10 @@ export interface System {
   font?: string;
   /** Monospace font for code and the `mono` utility. */
   mono?: string;
+  /** Font for h1 to h6 (brand.headings), and `font headings`. */
+  headings?: string;
+  /** Shadows 1 to 3: the palette step they're coloured with, and their layers. */
+  shadows: { tint: string; levels: Record<1 | 2 | 3, ShadowLayer[]> };
   /** Your own fonts by name, for `font <name>` (and brand.font / brand.mono when they name one). */
   fonts: Record<string, FontDef>;
   /** Mobile-first min-width breakpoints, smallest first. */
@@ -522,8 +639,8 @@ export function validateAtom(prop: Prop, value: unknown, sys: System): Atom | Pr
   }
   if (prop === "font") {
     const v = String(value ?? "");
-    if (has(sys.fonts, v)) return { prop, value: v };
-    const names = Object.keys(sys.fonts);
+    const names = fontNames(sys);
+    if (names.includes(v)) return { prop, value: v };
     return {
       message: names.length
         ? value === undefined ? `font needs a name from fonts in the config (${names.join(", ")})` : `font "${v}" — not in fonts (${names.join(", ")})`
@@ -586,7 +703,8 @@ export function validateAtom(prop: Prop, value: unknown, sys: System): Atom | Pr
     if (value === undefined || value === true || value === "" || value === "brand") return { prop, value: "brand" };
     if (value === "full") return { prop, value: "full" };
     if (value === "lg") return { prop, value: "lg" };
-    return { message: `round "${value}" — use round (the brand radius), round lg (three times it) or round full`, suggestion: "round full" };
+    if (value === "none") return { prop, value: "none" };
+    return { message: `round "${value}" — use round (the brand radius), round lg (three times it), round full or round none`, suggestion: "round full" };
   }
   const v = String(value);
   if (prop === "text") {
@@ -664,9 +782,10 @@ function recipeKeyProblem(component: string, key: string, value: unknown): Probl
  * scale, component recipes (values, contrast, hover states, tap targets).
  */
 export function buildSystem(
-  config: KerfConfig,
+  userConfig: KerfUserConfig,
   file = "kerf.config.js",
 ): { system?: System; diagnostics: Diagnostic[] } {
+  const config = applyTheme(userConfig);
   const { theme, diagnostics } = checkConfig(config, file);
   if (!theme) return { diagnostics };
 
@@ -693,16 +812,22 @@ export function buildSystem(
     space,
     text,
     baseStep: text.get("base") ?? text.values().next().value!,
-    components: {
-      ...Object.fromEntries(Object.entries(DEFAULT_COMPONENTS).map(([n, d]) => [n, fitDefault(d, space, [...text.keys()])])),
-      ...config.components,
-    },
+    components: assembleComponents(config, space, [...text.keys()]),
     level: config.rules?.contrast ?? "AA",
     tapTarget: config.rules?.tapTarget ?? 44,
     css: config.rules?.css ?? "warning",
     radius: config.brand.radius ?? DEFAULT_RADIUS,
     font: config.brand.font,
     mono: config.brand.mono,
+    headings: config.brand.headings?.trim() || undefined,
+    shadows: {
+      tint: config.shadows?.tint ?? "neutral.950",
+      levels: {
+        1: config.shadows?.[1] ?? DEFAULT_SHADOWS[1],
+        2: config.shadows?.[2] ?? DEFAULT_SHADOWS[2],
+        3: config.shadows?.[3] ?? DEFAULT_SHADOWS[3],
+      },
+    },
     fonts: config.fonts ?? {},
     breakpoints: Object.entries(config.breakpoints ?? DEFAULT_BREAKPOINTS)
       .map(([name, px]) => ({ name, px }))
@@ -743,8 +868,16 @@ export function buildSystem(
       diagnostics.push(err(`${at}.family — the font's family name, e.g. "Archivo", got ${json(f?.family)}`));
     }
     for (const [i, file] of (f?.files ?? []).entries()) {
-      if (typeof file?.src !== "string" || !file.src.trim() || /["'()\s]/.test(file.src)) {
-        diagnostics.push(err(`${at}.files[${i}].src — the URL the file is served at, e.g. "/fonts/archivo.woff2", got ${json(file?.src)}`));
+      if (file?.file !== undefined) {
+        if (file.src !== undefined) diagnostics.push(err(`${at}.files[${i}] — src or file, not both: file is copied and gets its own URL`));
+        if (!fontFilePath(file.file)) {
+          diagnostics.push(err(
+            `${at}.files[${i}].file — the font file: a file: URL or an absolute path, got ${json(String(file.file))}`,
+            `new URL("./fonts/<name>.woff2", import.meta.url)`,
+          ));
+        }
+      } else if (typeof file?.src !== "string" || !file.src.trim() || /["'()\s]/.test(file.src)) {
+        diagnostics.push(err(`${at}.files[${i}].src — the URL the file is served at, e.g. "/fonts/archivo.woff2" (or file, the font file itself), got ${json(file?.src)}`));
       }
     }
     if (f?.generic !== undefined && !["sans-serif", "serif", "monospace"].includes(f.generic)) {
@@ -767,6 +900,13 @@ export function buildSystem(
       ));
     }
   }
+  if (config.brand.headings !== undefined && (typeof config.brand.headings !== "string" || !config.brand.headings.trim())) {
+    diagnostics.push(err(`brand.headings — a font for h1 to h6: one family, a full stack, or a name from fonts, got ${json(config.brand.headings)}`));
+  }
+  if (system.headings && has(system.fonts, "headings") && system.headings !== "headings") {
+    diagnostics.push(err(`fonts.headings — "font headings" would mean both this font and brand.headings; rename one`));
+  }
+  diagnostics.push(...checkShadows(config.shadows, theme, err));
   for (const v of space) {
     if (!(Number.isFinite(v) && v >= 0)) {
       diagnostics.push(err(`space — every value must be a number of px, 0 or more, got ${json(v)}`));
@@ -915,7 +1055,7 @@ function checkComponent(name: string, def: ComponentDef, sys: System, file: stri
     const required = requiredRatio({ level: sys.level, large });
     for (const [state, n] of [["hover", shades], ["active", shades + 1]] as const) {
       for (const mode of MODES) {
-        const ref = stateRef(sys.theme.roles[bg]![mode].ref, mode, n);
+        const ref = shadeRef(sys, bg, mode, n);
         if (!ref) {
           out.push({
             rule: "contrast",
@@ -936,6 +1076,51 @@ function checkComponent(name: string, def: ComponentDef, sys: System, file: stri
           });
         }
       }
+    }
+  }
+  return out;
+}
+
+/** shadows in the config or theme: levels 1 to 3, layers of numbers, a tint from the palettes. */
+function checkShadows(
+  shadows: KerfConfig["shadows"],
+  theme: Theme,
+  err: (message: string, suggestion?: string) => Diagnostic,
+): Diagnostic[] {
+  if (shadows === undefined) return [];
+  const out: Diagnostic[] = [];
+  const json = (v: unknown) => JSON.stringify(v);
+  if (!shadows || typeof shadows !== "object") return [err(`shadows — levels 1 to 3, each a list of layers, got ${json(shadows)}`)];
+  for (const key of Object.keys(shadows)) {
+    if (key === "tint") continue;
+    if (!["1", "2", "3"].includes(key)) {
+      out.push(err(`shadows.${key} — shadows are 1, 2 and 3 (shadow 1 to shadow 3 in s=)`));
+      continue;
+    }
+    const layers = (shadows as Record<string, unknown>)[key];
+    if (!Array.isArray(layers) || !layers.length) {
+      out.push(err(`shadows.${key} — a list of layers, e.g. [{ y: 2, blur: 8, alpha: 0.1 }]`));
+      continue;
+    }
+    for (const [i, l] of (layers as Partial<ShadowLayer>[]).entries()) {
+      const at = `shadows.${key}[${i}]`;
+      if (!l || typeof l !== "object") {
+        out.push(err(`${at} — a layer: { x, y, blur, spread, alpha }`));
+        continue;
+      }
+      for (const n of ["x", "y", "spread"] as const) {
+        if ((l[n] !== undefined || n === "y") && !Number.isFinite(l[n])) out.push(err(`${at}.${n} — a number of px, got ${json(l[n])}`));
+      }
+      if (!(Number.isFinite(l.blur) && l.blur! >= 0)) out.push(err(`${at}.blur — a number of px, 0 or more, got ${json(l.blur)}`));
+      if (!(Number.isFinite(l.alpha) && l.alpha! > 0 && l.alpha! <= 1)) out.push(err(`${at}.alpha — how strong, more than 0 and at most 1, got ${json(l.alpha)}`));
+    }
+  }
+  if (shadows.tint !== undefined) {
+    try {
+      if (typeof shadows.tint !== "string" || !/^[a-z][a-z0-9-]*\.\d+$/.test(shadows.tint)) throw new Error();
+      resolveColor(shadows.tint, theme.palettes);
+    } catch {
+      out.push(err(`shadows.tint — a palette step, e.g. "neutral.950" or "brand.950", got ${json(shadows.tint)}`));
     }
   }
   return out;

@@ -1,6 +1,6 @@
 import { ON_DEMAND_ROLES, canShade, resolveColor, stateRef, type Mode, type ResolvedColor } from "../theme/index.js";
 import { contrastRatio } from "../color/index.js";
-import type { ComponentProps, FontDef } from "../config/index.js";
+import type { ComponentProps, FontDef, ShadowLayer } from "../config/index.js";
 import { has } from "../util.js";
 import { atomClass } from "./items.js";
 import {
@@ -9,11 +9,14 @@ import {
   KEYWORD_PROPS,
   PROPS,
   WEIGHTS,
+  SHADOWS,
   WIDTH_PERCENT,
   TRACKING_EM,
   MAX_WORDS,
   propsToAtoms,
+  fontFiles,
   shadeVar,
+  shadeRef,
   validateAtom,
   isProblem,
   type Atom,
@@ -392,7 +395,7 @@ export function atomDeclarations(a: Atom, sys: System): string[] {
     case "contain":
       return ["object-fit: contain"];
     case "round":
-      return [`border-radius: ${a.value === "full" ? "9999px" : a.value === "lg" ? "calc(var(--k-radius) * 3)" : "var(--k-radius)"}`];
+      return [`border-radius: ${a.value === "full" ? "9999px" : a.value === "lg" ? "calc(var(--k-radius) * 3)" : a.value === "none" ? "0" : "var(--k-radius)"}`];
   }
 }
 
@@ -424,11 +427,15 @@ const fontFormat = (src: string) =>
 const face = (decls: string[]) => `@font-face {\n${decls.map((d) => `  ${d};`).join("\n")}\n}`;
 
 /** @font-face for each file, and the fallback resized to the font's metrics. */
-export function fontFaceRules(sys: System): string[] {
+export function fontFaceRules(sys: System, options: CssOptions = {}): string[] {
   const out: string[] = [];
+  const files = new Map(fontFiles(sys).map((f) => [f.font, f]));
   for (const def of Object.values(sys.fonts)) {
     for (const f of def.files ?? []) {
-      const decls = [`font-family: ${quoteFamily(def.family)}`, `src: url("${f.src}") format("${fontFormat(f.src)}")`];
+      const own = files.get(f);
+      const src = own ? (options.fontUrl ?? defaultFontUrl)(own) : f.src;
+      if (!src) continue;
+      const decls = [`font-family: ${quoteFamily(def.family)}`, `src: url("${src}") format("${fontFormat(own?.path ?? src)}")`];
       if (f.style) decls.push(`font-style: ${f.style}`);
       if (f.weight !== undefined) decls.push(`font-weight: ${f.weight}`);
       if (f.stretch) decls.push(`font-stretch: ${f.stretch}`);
@@ -513,14 +520,17 @@ function usedShades(usage: Usage, sys: System): Map<string, Set<number>> {
  * than grey, and stronger in dark mode, where a faint one disappears.
  */
 function shadowVariables(mode: Mode, sys: System): string[] {
-  const tint = sys.theme.palettes.neutral ? resolveColor("neutral.950", sys.theme.palettes).css : "rgb(0 0 0)";
+  let tint = "rgb(0 0 0)";
+  try {
+    tint = resolveColor(sys.shadows.tint, sys.theme.palettes).css;
+  } catch {
+    // A bad shadows.tint is reported with the config; black until it's fixed.
+  }
   // Rounded: 0.1 * 3 is 0.30000000000000004 in floating point.
   const c = (alpha: number) => tint.replace(/\)$/, ` / ${mode === "dark" ? Math.min(1, Math.round(alpha * 300) / 100) : alpha})`);
-  return [
-    `--k-shadow-1: 0 1px 2px ${c(0.08)}, 0 1px 3px ${c(0.06)}`,
-    `--k-shadow-2: 0 2px 4px ${c(0.06)}, 0 6px 16px ${c(0.1)}`,
-    `--k-shadow-3: 0 4px 8px ${c(0.06)}, 0 16px 40px ${c(0.16)}`,
-  ];
+  const px = (n = 0) => (n === 0 ? "0" : `${n}px`);
+  const layer = (l: ShadowLayer) => [px(l.x), px(l.y), px(l.blur), ...(l.spread ? [px(l.spread)] : []), c(l.alpha)].join(" ");
+  return SHADOWS.map((n) => `--k-shadow-${n}: ${sys.shadows.levels[n].map(layer).join(", ")}`);
 }
 
 function rootVariables(mode: Mode, sys: System, shades: Map<string, Set<number>>): string[] {
@@ -528,7 +538,7 @@ function rootVariables(mode: Mode, sys: System, shades: Map<string, Set<number>>
   vars.push(...shadowVariables(mode, sys));
   for (const [r, counts] of shades) {
     for (const n of [...counts].sort((a, b) => a - b)) {
-      const ref = stateRef(sys.theme.roles[r]![mode].ref, mode, n);
+      const ref = shadeRef(sys, r, mode, n);
       if (ref) vars.push(`${shadeVar(r, n)}: ${resolveColor(ref, sys.theme.palettes).css}`);
     }
   }
@@ -728,7 +738,9 @@ function disclosureRules(sys: System, ring: string): string[] {
  * Tabs: the first child is the tab list, the rest are panels. Until kerf.js
  * gives the list role="tablist" it's hidden, so without JavaScript every
  * panel shows, one after another. The selected tab is underlined in the
- * text's own colour, so it reads on any background.
+ * text's own colour, so it reads on any background. Tabs stay on one line:
+ * on a narrow screen the row scrolls sideways rather than wrapping, since a
+ * wrapped row puts the underline in the middle of the group.
  */
 function tabsRules(sys: System, ring: string): string[] {
   const t = ":where(.k-tabs > [role=\"tablist\"] > [role=\"tab\"])";
@@ -736,7 +748,8 @@ function tabsRules(sys: System, ring: string): string[] {
     rule(":where(.k-tabs > :first-child:not([role=\"tablist\"]))", ["display: none"]),
     rule(":where(.k-tabs > [role=\"tablist\"])", [
       "display: flex",
-      "flex-wrap: wrap",
+      "overflow-x: auto",
+      "scrollbar-width: thin",
       `border-bottom: 1px solid ${has(sys.theme.roles, "border") ? "var(--k-border)" : "currentColor"}`,
       "margin-bottom: var(--k-space-16)",
     ]),
@@ -745,7 +758,8 @@ function tabsRules(sys: System, ring: string): string[] {
       "background: none",
       "border: 0",
       "border-bottom: 3px solid transparent",
-      "margin-bottom: -1px",
+      "flex: none",
+      "white-space: nowrap",
       "padding: var(--k-space-8) var(--k-space-16)",
       `min-height: ${rem(sys.tapTarget)}`,
       "color: inherit",
@@ -759,7 +773,9 @@ function tabsRules(sys: System, ring: string): string[] {
       rule(t, ["border-bottom-style: none", "padding-bottom: calc(var(--k-space-8) + 3px)"]),
       rule(`${t}[aria-selected="true"]`, ["border-bottom-style: solid", "border-bottom-color: CanvasText", "padding-bottom: var(--k-space-8)"]),
     ].join("\n").replace(/^/gm, "  ")}\n}`,
-    rule(`${t}:focus-visible, :where(.k-tabs > [role="tabpanel"]):focus-visible`, [`outline: 2px solid ${ring}`, "outline-offset: 2px"]),
+    // Inside the tab: the row scrolls, so a ring outside it would be cut off.
+    rule(`${t}:focus-visible`, [`outline: 2px solid ${ring}`, "outline-offset: -2px"]),
+    rule(`:where(.k-tabs > [role="tabpanel"]):focus-visible`, [`outline: 2px solid ${ring}`, "outline-offset: 2px"]),
   ];
 }
 
@@ -1058,13 +1074,25 @@ function moreContrastRules(sys: System): string[] {
   return inner.length ? [`@media (prefers-contrast: more) {\n${inner.join("\n").replace(/^/gm, "  ")}\n}`] : [];
 }
 
-export function buildCss(usage: Usage, sys: System): string {
+export interface CssOptions {
+  /**
+   * The URL a font given as a file gets in @font-face. Default: kerf-fonts/
+   * next to the stylesheet (kerf build copies it there).
+   */
+  fontUrl?: (file: { path: string; name: string }) => string;
+}
+
+/** Where kerf build puts a font file, relative to the stylesheet. */
+export const FONT_DIR = "kerf-fonts";
+const defaultFontUrl = (f: { name: string }) => `${FONT_DIR}/${f.name}`;
+
+export function buildCss(usage: Usage, sys: System, options: CssOptions = {}): string {
   const usesProse = usage.atoms.has("k-prose");
   const ring = has(sys.theme.roles, "focus") ? "var(--k-focus)" : has(sys.theme.roles, "accent") ? "var(--k-accent)" : "var(--k-text)";
   const shades = usedShades(usage, sys);
   const dark = rootVariables("dark", sys, shades);
   const blocks: string[] = [
-    ...fontFaceRules(sys),
+    ...fontFaceRules(sys, options),
     rule(":root", [
       "color-scheme: light dark",
       ...rootVariables("light", sys, shades),
@@ -1074,6 +1102,8 @@ export function buildCss(usage: Usage, sys: System): string {
       ...[...sys.text.values()].map((s) => `--k-text-${s.name}: ${fontSize(s)}`),
       `--k-font-mono: ${brandStack(sys.mono, sys, MONO)}`,
       ...Object.entries(sys.fonts).map(([name, def]) => `--k-font-${name}: ${ownFontStack(def)}`),
+      // fonts.headings, if there is one, is already written just above.
+      ...(sys.headings && !has(sys.fonts, "headings") ? [`--k-font-headings: ${brandStack(sys.headings, sys, SYSTEM)}`] : []),
     ]),
     `@media (prefers-color-scheme: dark) {\n${rule(':root:not([data-theme="light"])', dark).replace(/^/gm, "  ")}\n}`,
     // "only": a page forced light (a reader's own choice, say) is never
@@ -1148,7 +1178,7 @@ export function buildCss(usage: Usage, sys: System): string {
     usage.atoms.has("k-clip") ? rule(":where(.k-clip)", ["min-width: 0", "min-height: 0"]) : "",
     // A word longer than the line breaks rather than widening the page (a
     // long town name in a big heading on a narrow phone).
-    rule(":where(h1, h2, h3, h4, h5, h6)", ["overflow-wrap: break-word"]),
+    rule(":where(h1, h2, h3, h4, h5, h6)", ["overflow-wrap: break-word", ...(sys.headings ? ["font-family: var(--k-font-headings)"] : [])]),
     ...(usage.fields ? fieldRules(sys) : []),
     // Prose content arrives at runtime, so its code and tables are styled too.
     ...(usage.code || usesProse ? codeRules(sys) : []),
@@ -1194,7 +1224,7 @@ export function buildCss(usage: Usage, sys: System): string {
           : a.prop === "weight"
             ? WEIGHTS[a.value]
           : a.prop === "round"
-            ? (a.value === "full" ? 2 : a.value === "lg" ? 1 : 0)
+            ? (a.value === "none" ? 3 : a.value === "full" ? 2 : a.value === "lg" ? 1 : 0)
           : a.prop === "ratio"
             ? ratioOrder(a.value)
             : Object.keys(sys.theme.roles).indexOf(a.value);

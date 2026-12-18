@@ -1,9 +1,9 @@
-import type { KerfConfig } from "../config/index.js";
+import type { KerfUserConfig } from "../config/index.js";
 import type { Diagnostic } from "../diagnostics.js";
-import { buildCss, cssVars, emptyUsage } from "./css.js";
+import { buildCss, cssVars, emptyUsage, type CssOptions } from "./css.js";
 import { formatOf, formatOfSource } from "./formats.js";
 import { DRIFT_UNPAUSED, compileHtml, useClassName, type CompileOptions, type Ignored, type Locate } from "./html.js";
-import { buildSystem } from "./system.js";
+import { buildSystem, fontFiles } from "./system.js";
 import { checkStylesheet } from "./stylesheet.js";
 
 export * from "./system.js";
@@ -33,6 +33,8 @@ export interface CompileResult {
   ignored: Ignored[];
   /** True when there are no errors (warnings allowed). A build should fail otherwise. */
   ok: boolean;
+  /** Font files the config gives as files: where each is, and its name under kerf-fonts/. */
+  fonts: { path: string; name: string }[];
 }
 
 /**
@@ -40,14 +42,14 @@ export interface CompileResult {
  * which are checked but not changed).
  */
 export function compile(
-  config: KerfConfig,
+  config: KerfUserConfig,
   files: SourceFile[],
   configFile = "kerf.config.js",
   stylesheets: SourceFile[] = [],
-  options: CompileOptions = {},
+  options: CompileOptions & CssOptions = {},
 ): CompileResult {
   const { system, diagnostics } = buildSystem(config, configFile);
-  if (!system) return { files: [], css: "", diagnostics, ignored: [], ok: false };
+  if (!system) return { files: [], css: "", diagnostics, ignored: [], ok: false, fonts: [] };
 
   const usage = emptyUsage();
   const ignored: Ignored[] = [];
@@ -79,7 +81,8 @@ export function compile(
   const paused = usage.atoms.has("k-drift-pause");
   return {
     files: out,
-    css: buildCss(usage, system),
+    css: buildCss(usage, system, options),
+    fonts: fontFiles(system).map(({ path, name }) => ({ path, name })),
     diagnostics: unique(paused ? diagnostics.filter((d) => d.message !== DRIFT_UNPAUSED) : diagnostics),
     ignored: merged,
     ok: !diagnostics.some((d) => d.severity === "error"),

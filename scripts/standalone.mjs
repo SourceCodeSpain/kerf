@@ -31,6 +31,7 @@ for (const target of targets) {
     "build", "--compile", "--minify",
     `--target=bun-${target}`,
     `--define`, `__KERF_STANDALONE__=${JSON.stringify(version)}`,
+    `--define`, `__KERF_VERSION__=${JSON.stringify(version)}`,
     "src/cli/standalone.ts",
     "--outfile", join(dir, bin),
   ]);

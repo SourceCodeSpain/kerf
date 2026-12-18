@@ -87,7 +87,7 @@ describe("text.sizes", () => {
   test("adds a fixed step where its size falls, and can resize a ratio step", async () => {
     const { textScale } = await import("../src/compiler/system.js");
     const t = textScale({ base: 17, ratio: 1.25, mobileRatio: 1.16, sizes: { md: 15, xl: 24 } });
-    expect([...t.keys()]).toEqual(["xs", "sm", "md", "base", "lg", "xl", "2xl", "3xl"]);
+    expect([...t.keys()]).toEqual(["xs", "sm", "md", "base", "lg", "xl", "2xl", "3xl", "4xl", "5xl", "6xl"]);
     expect(t.get("md")).toMatchObject({ px: 15, minPx: 15 });
     expect(t.get("xl")).toMatchObject({ px: 24, minPx: 24 });
     expect(t.get("lg")!.minPx).toBeLessThan(t.get("lg")!.px);

@@ -26,6 +26,7 @@ import {
   type Problem,
   type Prop,
   type System,
+  fontNames,
 } from "./system.js";
 
 export type Item =
@@ -156,8 +157,8 @@ export function parseS(value: string, sys: System): Parsed {
         });
         if (isNumberProp(t) && isNumber(tokens[i + 1] ?? "")) i++;
         if (isKeywordProp(t) && (KEYWORD_PROPS[t] as readonly string[]).includes(tokens[i + 1] ?? "")) i++;
-        if ((t === "ratio" && RATIO.test(tokens[i + 1] ?? "")) || (t === "round" && (tokens[i + 1] === "full" || tokens[i + 1] === "lg")) || (t === "reveal" && (tokens[i + 1] === "open" || tokens[i + 1] === "line"))) i++;
-        if ((t === "cols" && COLS.test(tokens[i + 1] ?? "")) || (t === "font" && has(sys.fonts, tokens[i + 1] ?? ""))) i++;
+        if ((t === "ratio" && RATIO.test(tokens[i + 1] ?? "")) || (t === "round" && (tokens[i + 1] === "full" || tokens[i + 1] === "lg" || tokens[i + 1] === "none")) || (t === "reveal" && (tokens[i + 1] === "open" || tokens[i + 1] === "line"))) i++;
+        if ((t === "cols" && COLS.test(tokens[i + 1] ?? "")) || (t === "font" && fontNames(sys).includes(tokens[i + 1] ?? ""))) i++;
         if (t === "parallax" && isNumber(tokens[i + 1] ?? "")) i++;
         continue;
       }
@@ -255,15 +256,15 @@ export function parseS(value: string, sys: System): Parsed {
       }
     } else if (t === "font") {
       const next = tokens[i + 1];
-      const names = Object.keys(sys.fonts);
-      if (next !== undefined && (has(sys.fonts, next) || (names.length && closest(next, names)))) {
+      const names = fontNames(sys);
+      if (next !== undefined && (names.includes(next) || (names.length && closest(next, names)))) {
         atom("font", next);
         i++;
       } else {
         atom("font", undefined);
       }
     } else if (t === "round") {
-      if (tokens[i + 1] === "full" || tokens[i + 1] === "lg") {
+      if (tokens[i + 1] === "full" || tokens[i + 1] === "lg" || tokens[i + 1] === "none") {
         atom("round", tokens[i + 1]);
         i++;
       } else if (tokens[i + 1] !== undefined && isNumber(tokens[i + 1]!)) {
@@ -346,7 +347,7 @@ export function atomClass(a: Atom, bp?: string): string {
     : isFlag(a.prop)
     ? a.prop
     : a.prop === "round"
-      ? a.value === "full" ? "round-full" : a.value === "lg" ? "round-lg" : "round"
+      ? a.value === "full" ? "round-full" : a.value === "lg" ? "round-lg" : a.value === "none" ? "round-none" : "round"
       : a.prop === "ratio"
         ? `ratio-${a.value.replace(":", "-")}`
         : a.prop === "cols"
@@ -369,6 +370,7 @@ function parseAtomClass(rest: string, sys: System): Atom | Problem | undefined {
   if (isFlag(rest)) return { prop: rest, value: true };
   if (rest === "round") return { prop: "round", value: "brand" };
   if (rest === "round-lg") return { prop: "round", value: "lg" };
+  if (rest === "round-none") return { prop: "round", value: "none" };
   if (rest.startsWith("cols-")) return validateAtom("cols", rest.slice(5).replaceAll("-", ":"), sys);
   const prop = PROPS_BY_LENGTH.find((p) => rest.startsWith(`${p}-`));
   if (!prop) return undefined;
@@ -468,7 +470,7 @@ function closestClass(cls: string, sys: System): string | undefined {
     names.push(`k-${name}`, ...Object.keys(def.variants ?? {}).map((v) => `k-${name}--${v}`));
   }
   const utilities: string[] = [...FLAGS, "round", "round-lg", "round-full", "ratio-16-9", "ratio-4-3", "ratio-1-1", "cols-1-1", "cols-2-1", "cols-1-2"];
-  for (const f of Object.keys(sys.fonts)) utilities.push(`font-${f}`);
+  for (const f of fontNames(sys)) utilities.push(`font-${f}`);
   for (const s of sys.space) utilities.push(`size-${s}`);
   for (const w of sys.widths) utilities.push(`fit-${w}`);
   for (const s of sys.space) for (const p of SPACE_PROPS) utilities.push(`${p}-${s}`);
