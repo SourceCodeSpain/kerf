@@ -172,3 +172,67 @@ describe("shadows", () => {
     expect(msgs).toEqual(expect.arrayContaining(["shadows.tint", "shadows.4", "shadows.1[0].y", "shadows.1[0].blur", "shadows.1[0].alpha", "shadows.2"]));
   });
 });
+
+describe("display sizes", () => {
+  test("4xl to 6xl follow the ratio, tighten, and shrink on phones with mobileRatio", async () => {
+    const { textScale } = await import("../src/compiler/system.js");
+    const t = textScale({ base: 17, ratio: 1.3, mobileRatio: 1.18 });
+    expect([...t.keys()].slice(-3)).toEqual(["4xl", "5xl", "6xl"]);
+    const six = t.get("6xl")!;
+    expect(six.px).toBeGreaterThan(100);
+    expect(six.minPx).toBeLessThan(60);
+    expect(six).toMatchObject({ lineHeight: 1, tracking: -0.03 });
+    const { css, diagnostics } = compile({ brand: { hue: 30 }, text: { base: 17, ratio: 1.3, mobileRatio: 1.18 } }, [
+      { path: "a.html", source: `<!doctype html><html lang="en"><title>t</title><main><h1 s="6xl">Big</h1></main></html>` },
+    ]);
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    expect(css).toMatch(/--k-text-6xl: clamp\(/);
+  });
+});
+
+describe("a theme's own status colours", () => {
+  test("palettes named success, warning, info or danger replace Kerf's, and are checked", () => {
+    const t = defineTheme({ ...theme, palettes: { ...theme.palettes, success: { hue: 120, chroma: 0.08 }, info: { hue: 60, chroma: 0.07 } } });
+    const { system, diagnostics } = buildSystem(defineConfig({ theme: t }));
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    expect(system!.theme.roles["text-success"]!.light.oklch.h).toBeCloseTo(120, 0);
+    expect(system!.theme.roles["surface-info"]!.light.oklch.h).toBeCloseTo(60, 0);
+  });
+});
+
+describe("a theme's components change Kerf's", () => {
+  const withButton = (button: object) => defineTheme({ ...theme, components: { button } as never });
+
+  test("prop by prop: the rest of Kerf's button stays, round replaces radius", () => {
+    const { system, diagnostics } = buildSystem(defineConfig({ theme: withButton({ base: { round: "full", "pad-x": 24 } }) }));
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const b = system!.components.button!;
+    expect(b.interactive).toBe(true);
+    expect(b.base).toMatchObject({ round: "full", "pad-x": 24, "pad-y": 12, bg: "surface-raised", fg: "text" });
+    expect(b.base?.radius).toBeUndefined();
+    expect(b.variants?.primary).toMatchObject({ bg: "accent", fg: "on-accent" });
+  });
+
+  test("variant by variant, and new variants are added", () => {
+    const { system } = buildSystem(defineConfig({ theme: withButton({ variants: { primary: { weight: "bold" }, ghost: { bg: "surface", border: "surface" } } }) }));
+    const v = system!.components.button!.variants!;
+    expect(v.primary).toMatchObject({ bg: "accent", weight: "bold" });
+    expect(v.ghost).toMatchObject({ bg: "surface" });
+  });
+
+  test("the site's own config still replaces, and a theme's new component is its own", () => {
+    const own = { base: { pad: 8 } };
+    const { system } = buildSystem(defineConfig({ theme: withButton({ base: { round: "full" } }), components: { button: own } }));
+    expect(system!.components.button).toEqual(own);
+    const t = defineTheme({ ...theme, components: { hero: { base: { pad: 48 } } } });
+    expect(buildSystem(defineConfig({ theme: t })).system!.components.hero).toEqual({ base: { pad: 48 } });
+  });
+
+  test("the merged button renders and passes its checks", () => {
+    const { css, diagnostics } = compile(defineConfig({ theme: withButton({ base: { round: "full" } }) }), [
+      { path: "a.html", source: `<!doctype html><html lang="en"><title>t</title><main><h1>x</h1><a href="/" s="button primary">Go</a></main></html>` },
+    ]);
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    expect(css).toMatch(/\.k-button \{[^}]*border-radius: 9999px/);
+  });
+});

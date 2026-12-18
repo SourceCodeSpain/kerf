@@ -6,7 +6,12 @@ import { MODES, resolveColor, stateRef, type Theme } from "../theme/index.js";
 import { closest, has } from "../util.js";
 
 export { DEFAULT_SPACE };
-export const DEFAULT_TEXT_STEPS = ["xs", "sm", "base", "lg", "xl", "2xl", "3xl"];
+/**
+ * Kerf's text steps. 4xl to 6xl are display sizes, for headlines: with the
+ * default ratio they're 49, 61 and 76px; a theme's ratio can take 6xl past
+ * 100px, and mobileRatio keeps it in proportion on a phone.
+ */
+export const DEFAULT_TEXT_STEPS = ["xs", "sm", "base", "lg", "xl", "2xl", "3xl", "4xl", "5xl", "6xl"];
 export const DEFAULT_RADIUS = 4;
 
 export const SPACE_PROPS = [
@@ -370,6 +375,40 @@ export const DEFAULT_COMPONENTS: Record<string, ComponentDef> = {
  * one in the same place relative to "base". Components you define yourself
  * are checked as written.
  */
+/**
+ * Kerf's components fitted to the scales, then the config's. A component in
+ * the config replaces Kerf's of the same name; one that comes from a theme
+ * changes it instead, prop by prop and variant by variant, so a theme can
+ * write `button: { base: { round: "full" } }` and keep everything else.
+ */
+function assembleComponents(config: KerfConfig, space: number[], steps: string[]): Record<string, ComponentDef> {
+  const out: Record<string, ComponentDef> = Object.fromEntries(Object.entries(DEFAULT_COMPONENTS).map(([n, d]) => [n, fitDefault(d, space, steps)]));
+  for (const [name, def] of Object.entries(config.components ?? {})) {
+    const kerf = out[name];
+    const fromTheme = def !== undefined && def === config.theme?.components?.[name];
+    out[name] = kerf && fromTheme ? mergeComponent(kerf, def) : def;
+  }
+  return out;
+}
+
+/** A theme's changes over one of Kerf's components. */
+export function mergeComponent(kerf: ComponentDef, theme: ComponentDef): ComponentDef {
+  const props = (a: ComponentProps = {}, b: ComponentProps = {}): ComponentProps => {
+    const out: ComponentProps = { ...a, ...b };
+    // Corners are set by round or radius: the theme's word wins over Kerf's.
+    if (b.round !== undefined && b.radius === undefined) delete out.radius;
+    if (b.radius !== undefined && b.round === undefined) delete out.round;
+    return out;
+  };
+  const names = new Set([...Object.keys(kerf.variants ?? {}), ...Object.keys(theme.variants ?? {})]);
+  return {
+    ...kerf,
+    ...theme,
+    base: props(kerf.base, theme.base),
+    ...(names.size && { variants: Object.fromEntries([...names].map((v) => [v, props(kerf.variants?.[v], theme.variants?.[v])])) }),
+  };
+}
+
 export function fitDefault(def: ComponentDef, space: number[], steps: string[]): ComponentDef {
   const nearest = (n: number) =>
     space.length && !space.includes(n)
@@ -753,10 +792,7 @@ export function buildSystem(
     space,
     text,
     baseStep: text.get("base") ?? text.values().next().value!,
-    components: {
-      ...Object.fromEntries(Object.entries(DEFAULT_COMPONENTS).map(([n, d]) => [n, fitDefault(d, space, [...text.keys()])])),
-      ...config.components,
-    },
+    components: assembleComponents(config, space, [...text.keys()]),
     level: config.rules?.contrast ?? "AA",
     tapTarget: config.rules?.tapTarget ?? 44,
     css: config.rules?.css ?? "warning",
