@@ -738,7 +738,9 @@ function disclosureRules(sys: System, ring: string): string[] {
  * Tabs: the first child is the tab list, the rest are panels. Until kerf.js
  * gives the list role="tablist" it's hidden, so without JavaScript every
  * panel shows, one after another. The selected tab is underlined in the
- * text's own colour, so it reads on any background.
+ * text's own colour, so it reads on any background. Tabs stay on one line:
+ * on a narrow screen the row scrolls sideways rather than wrapping, since a
+ * wrapped row puts the underline in the middle of the group.
  */
 function tabsRules(sys: System, ring: string): string[] {
   const t = ":where(.k-tabs > [role=\"tablist\"] > [role=\"tab\"])";
@@ -746,7 +748,8 @@ function tabsRules(sys: System, ring: string): string[] {
     rule(":where(.k-tabs > :first-child:not([role=\"tablist\"]))", ["display: none"]),
     rule(":where(.k-tabs > [role=\"tablist\"])", [
       "display: flex",
-      "flex-wrap: wrap",
+      "overflow-x: auto",
+      "scrollbar-width: thin",
       `border-bottom: 1px solid ${has(sys.theme.roles, "border") ? "var(--k-border)" : "currentColor"}`,
       "margin-bottom: var(--k-space-16)",
     ]),
@@ -755,7 +758,8 @@ function tabsRules(sys: System, ring: string): string[] {
       "background: none",
       "border: 0",
       "border-bottom: 3px solid transparent",
-      "margin-bottom: -1px",
+      "flex: none",
+      "white-space: nowrap",
       "padding: var(--k-space-8) var(--k-space-16)",
       `min-height: ${rem(sys.tapTarget)}`,
       "color: inherit",
@@ -769,7 +773,9 @@ function tabsRules(sys: System, ring: string): string[] {
       rule(t, ["border-bottom-style: none", "padding-bottom: calc(var(--k-space-8) + 3px)"]),
       rule(`${t}[aria-selected="true"]`, ["border-bottom-style: solid", "border-bottom-color: CanvasText", "padding-bottom: var(--k-space-8)"]),
     ].join("\n").replace(/^/gm, "  ")}\n}`,
-    rule(`${t}:focus-visible, :where(.k-tabs > [role="tabpanel"]):focus-visible`, [`outline: 2px solid ${ring}`, "outline-offset: 2px"]),
+    // Inside the tab: the row scrolls, so a ring outside it would be cut off.
+    rule(`${t}:focus-visible`, [`outline: 2px solid ${ring}`, "outline-offset: -2px"]),
+    rule(`:where(.k-tabs > [role="tabpanel"]):focus-visible`, [`outline: 2px solid ${ring}`, "outline-offset: 2px"]),
   ];
 }
 
