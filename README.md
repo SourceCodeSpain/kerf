@@ -137,3 +137,7 @@ Works in HTML, PHP, Blade, Edge (AdonisJS), Twig, Nunjucks, Jinja, Liquid, ERB, 
 ## Documentation
 
 https://kerfcss.dev/docs/
+
+## Follow
+
+Kerf is on [Facebook](https://www.facebook.com/kerfcss) and [LinkedIn](https://www.linkedin.com/showcase/kerfcss). Every release, and what changed in it, is in the [changelog](https://kerfcss.dev/docs/changelog/).
