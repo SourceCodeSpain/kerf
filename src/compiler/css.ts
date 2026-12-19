@@ -680,6 +680,8 @@ function fieldRules(sys: System): string[] {
       `width: ${rem(20)}`,
       `height: ${rem(20)}`,
       "margin: 0",
+      // Beside a long label the box keeps its size instead of being squeezed.
+      "flex-shrink: 0",
     ]),
     // The label around a checkbox or radio is its tap target: a whole row,
     // tall enough for a finger, the box centred against the first line.
@@ -1242,6 +1244,9 @@ export function buildCss(usage: Usage, sys: System, options: CssOptions = {}): s
       }
       // A row that scrolls sideways stays on one line: wrapping would leave nothing to scroll.
       if (a.prop === "row") out.push(rule(`.${atomClass(a, bp)}:where(.k-scroll)`, ["flex-wrap: nowrap"]));
+      // A row on the label around a checkbox or radio keeps the text beside the box: wrapped,
+      // a long label drops whole onto the next line on a 320px phone, leaving the box alone above it.
+      if (a.prop === "row") out.push(rule(`.${atomClass(a, bp)}:where(label:has(> input[type=checkbox], > input[type=radio]))`, ["flex-wrap: nowrap"]));
       // Open, the menu is a column of links, each a full-width tap target.
       if (a.prop === "menu" && !bp) {
         out.push(rule(".k-menu:popover-open", ["display: flex", "flex-direction: column"]));

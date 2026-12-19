@@ -194,6 +194,13 @@ describe("gaps found moving a whole site onto Kerf", () => {
     expect(r.css).toContain(".k-row-16:where(.k-scroll) {\n  flex-wrap: nowrap;\n}");
   });
 
+  test("a row on a checkbox's label keeps the text beside the box", () => {
+    const r = one(`<form><label s="row 8"><input type="checkbox" name="ok" required> I accept the terms of service and the privacy policy</label></form>`);
+    expect(r.found).toEqual([]);
+    expect(r.css).toContain(".k-row-8:where(label:has(> input[type=checkbox], > input[type=radio])) {\n  flex-wrap: nowrap;\n}");
+    expect(r.css).toMatch(/:where\(input\[type=checkbox\], input\[type=radio\]\) \{[^}]*flex-shrink: 0;/);
+  });
+
   test("col-start, row-span and min-height", () => {
     const r = one(`<div s="grid 12 min-height 480"><p s="span 5 col-start 8 md:row-span 2">a</p></div>`);
     expect(r.found).toEqual([]);

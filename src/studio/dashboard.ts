@@ -45,6 +45,7 @@ const PAGE = `<!doctype html>
       <div s="row 8 align center">
         <fieldset id="widths" s="row 8 align center">
           <legend s="visually-hidden">Preview width</legend>
+          <label s="row 4 align center pad-x 8"><input type="radio" name="width" value="320"> Small phone</label>
           <label s="row 4 align center pad-x 8"><input type="radio" name="width" value="390"> Phone</label>
           <label s="row 4 align center pad-x 8"><input type="radio" name="width" value="768"> Tablet</label>
           <label s="row 4 align center pad-x 8"><input type="radio" name="width" value="1280"> Desktop</label>
