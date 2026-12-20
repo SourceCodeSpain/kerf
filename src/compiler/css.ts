@@ -595,6 +595,10 @@ function componentRules(name: string, variant: string | undefined, sys: System):
           // The tap target whatever is inside: an icon-only button has no line of text to make it tall.
           `min-height: ${rem(sys.tapTarget)}`,
           `min-width: ${rem(sys.tapTarget)}`,
+          // A label breaks between words, never inside one, even under an
+          // ancestor's "wrap" (overflow-wrap: anywhere is inherited, and in a
+          // table cell it lets the column shrink to one letter).
+          "overflow-wrap: break-word",
         ]
       : [];
   const out = [rule(selector, [...reset, ...propsDeclarations(props, sys)])];
@@ -850,14 +854,23 @@ function proseRules(sys: System): string[] {
 }
 
 /** Tables: collapsed borders, start-aligned cells, a rule under each row. */
-function tableRules(): string[] {
+function tableRules(sys: System): string[] {
+  // A button keeps its label on one line in a cell: the column takes the
+  // button's width and a wide table scrolls (in "scroll") instead of turning
+  // "Link for the phone" into four lines.
+  const buttons = Object.entries(sys.components).filter(([, def]) => def.interactive).map(([name]) => `.k-${name}`);
   return [
+    rule(`:where(th, td) :where(button${buttons.map((b) => `, ${b}`).join("")})`, ["white-space: nowrap"]),
     rule(":where(table)", ["border-collapse: collapse", "width: 100%"]),
     rule(":where(th, td)", [
       `padding: ${rem(8)} ${rem(12)}`,
       "text-align: start",
       "vertical-align: top",
       "border-bottom: 1px solid var(--k-border)",
+      // A column is never narrower than its longest word: an inherited
+      // overflow-wrap: anywhere would let it shrink to a letter, so a wide
+      // table scrolls (in "scroll") instead of breaking every word.
+      "overflow-wrap: break-word",
     ]),
     rule(":where(th)", ["font-weight: 600"]),
   ];
@@ -1184,7 +1197,7 @@ export function buildCss(usage: Usage, sys: System, options: CssOptions = {}): s
     ...(usage.fields ? fieldRules(sys) : []),
     // Prose content arrives at runtime, so its code and tables are styled too.
     ...(usage.code || usesProse ? codeRules(sys) : []),
-    ...(usage.tables || usesProse ? tableRules() : []),
+    ...(usage.tables || usesProse ? tableRules(sys) : []),
     ...(usesProse ? proseRules(sys) : []),
     ...(usage.disclosures ? disclosureRules(sys, ring) : []),
     ...(usage.dialogs ? dialogRules(sys) : []),

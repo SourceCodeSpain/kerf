@@ -625,6 +625,27 @@ export function compileHtml(
   };
 
   /**
+   * wrap is for a code block of prose (overflow-wrap: anywhere). On a layout
+   * it is inherited by everything inside, so a button's label or a table
+   * column can break letter by letter on a phone; and a row already wraps
+   * its items, which is usually what was meant.
+   */
+  const checkWrap = (items: Item[], at: Loc) => {
+    const atoms = items.flatMap((i) => (i.kind === "atom" ? [i] : []));
+    if (!atoms.some((i) => i.atom.prop === "wrap")) return;
+    const layout = atoms.find((i) => ["row", "stack", "grid", "cols"].includes(i.atom.prop));
+    if (!layout) return;
+    const word = layout.atom.prop;
+    diagnostics.push({
+      rule: "zoom",
+      severity: "warning",
+      ...where(at),
+      message: `wrap on a ${word} breaks every word inside it anywhere, so on a phone a button's label or a table column can break letter by letter${word === "row" ? ": a row already wraps its items" : ""}`,
+      suggestion: `${word} without wrap; wrap is for a code block of prose`,
+    });
+  };
+
+  /**
    * tabs: a row of buttons first, then a panel for each. kerf.js wires them
    * up in the browser, so what's checked here is the shape it needs.
    */
@@ -870,6 +891,7 @@ export function compileHtml(
       }], line);
     }
     checkFit(el, items, line);
+    checkWrap(items, line);
 
     // The panel's background: what the menu sits on, added to its classes.
     const panelBg = checkMenu(el, items, ctx, line, !!(atoms.has("bg") || components.some((c) => sys.components[c.name] && componentProps(sys.components[c.name]!, c.variants).bg)));
