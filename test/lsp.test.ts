@@ -230,8 +230,16 @@ describe("server", () => {
     await server.handle({ jsonrpc: "2.0", id, method, params });
     return sent.find((m) => m.id === id)?.result as any;
   };
-  /** Diagnostics are published after a short pause, so typing isn't checked on every key. */
-  const settle = () => new Promise((r) => setTimeout(r, 400));
+  const published = (u: string) => sent.filter((m) => m.method === "textDocument/publishDiagnostics" && (m.params as { uri: string }).uri === u).length;
+  /**
+   * Diagnostics are published after a short pause, so typing isn't checked on every key. With a uri, waits
+   * (up to 10s) for that file's next diagnostics: a slow runner can take longer than the pause to check a site.
+   */
+  const settle = async (u?: string) => {
+    if (!u) return new Promise((r) => setTimeout(r, 400));
+    const before = published(u);
+    for (let waited = 0; published(u) === before && waited < 10_000; waited += 25) await new Promise((r) => setTimeout(r, 25));
+  };
 
   beforeEach(async () => {
     root = await realpath(await mkdtemp(join(tmpdir(), "kerf-lsp-")));
@@ -247,7 +255,7 @@ describe("server", () => {
   test("checks unsaved text as you type, with ranges and quick fixes", async () => {
     const text = `<!doctype html>\n<html lang="en">\n<main s="stack 16 pad 13">ok</main>\n</html>\n`;
     await server.handle({ jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri: uri("src/index.html"), text } } });
-    await settle();
+    await settle(uri("src/index.html"));
     const d = diagnosticsFor(uri("src/index.html"))!.diagnostics;
     expect(d).toEqual([
       expect.objectContaining({
@@ -267,7 +275,7 @@ describe("server", () => {
       method: "textDocument/didChange",
       params: { textDocument: { uri: uri("src/index.html") }, contentChanges: [{ text: text.replace("pad 13", "pad 12") }] },
     });
-    await settle();
+    await settle(uri("src/index.html"));
     expect(diagnosticsFor(uri("src/index.html"))!.diagnostics).toEqual([]);
   });
 
@@ -279,7 +287,7 @@ describe("server", () => {
       method: "textDocument/didOpen",
       params: { textDocument: { uri: uri("src/_partials/a.html"), text: `<p>x</p>\n<p s="pdd 4">y</p>\n` } },
     });
-    await settle();
+    await settle(uri("src/_partials/a.html"));
     expect(diagnosticsFor(uri("src/_partials/a.html"))!.diagnostics.map((x) => [x.range.start.line, x.message])).toEqual([[1, `unknown "pdd" → try pad`]]);
   });
 
@@ -290,7 +298,7 @@ describe("server", () => {
       method: "textDocument/didOpen",
       params: { textDocument: { uri: uri("app/Card.jsx"), text: `export const Card = () => <div s="card pad 13" />;\n` } },
     });
-    await settle();
+    await settle(uri("app/Card.jsx"));
     expect(diagnosticsFor(uri("app/Card.jsx"))!.diagnostics.map((x) => x.message)).toEqual(["pad 13 — not in space scale → nearest: 12 or 16"]);
   });
 
@@ -310,7 +318,7 @@ describe("server", () => {
   test("a broken config is reported on the config file", async () => {
     await writeFile(join(root, "kerf.config.js"), `export default { brand: {} };\n`);
     await server.handle({ jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri: uri("src/index.html"), text: "<p>x</p>" } } });
-    await settle();
+    await settle(uri("kerf.config.js"));
     expect(diagnosticsFor(uri("kerf.config.js"))!.diagnostics[0]!.message).toContain("brand.hue must be a number");
   });
 
