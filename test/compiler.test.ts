@@ -860,6 +860,8 @@ describe("strict: what s= can't get around", () => {
     expect(r.diagnostics).toEqual([]);
     expect(r.html).toContain(`class="k-current-bg-surface-raised"`);
     expect(r.css).toContain('.k-current-bg-surface-raised[aria-current]:not([aria-current="false"]) {\n  background-color: var(--k-surface-raised);\n}');
+    // Windows high contrast would hide which one is chosen.
+    expect(r.css).toMatch(/@media \(forced-colors: active\) \{\s+\.k-current-bg-surface-raised\[aria-current\][^{]+\{\s+forced-color-adjust: none;\s+background-color: Highlight;/);
     expect(messages(`<a href="/" s="current:bg-accent">x</a>`)[0]).toMatch(/^current: fg:text on bg:accent/);
     expect(parseS("current:pad 8", sys).problems[0]!.message).toMatch(/current: changes colours, corners and shadows only/);
     expect(parseS("md:current:bg-accent", sys).problems[0]!.message).toMatch(/current can't change by breakpoint/);

@@ -1326,6 +1326,9 @@ export function buildCss(usage: Usage, sys: System, options: CssOptions = {}): s
     for (const a of currents) {
       blocks.push(rule(`.${atomClass(a, "current")}[aria-current]:not([aria-current="false"])`, hoverDeclarations(a, sys)));
     }
+    // Windows high contrast takes away the colours that say which one is chosen, so it gets the system's own.
+    const marked = currents.map((a) => `.${atomClass(a, "current")}[aria-current]:not([aria-current="false"])`).join(",\n");
+    blocks.push(`@media (forced-colors: active) {\n${rule(marked, ["forced-color-adjust: none", "background-color: Highlight", "color: HighlightText", "border-color: Highlight"]).replace(/^(?=.)/gm, "  ")}\n}`);
   }
 
   // State changes fade in, for people who haven't asked for less motion.

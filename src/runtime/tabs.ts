@@ -6,7 +6,8 @@
  * the Tab order, arrow keys (mirrored right to left), Home and End.
  *
  * The page's address can pick a tab: #yearly opens the tab whose panel has
- * id="yearly". Without this script the buttons stay hidden and every panel
+ * id="yearly" and brings it into view, and picking a tab whose panel has an
+ * id of its own writes that id into the address, so it can be shared. Without this script the buttons stay hidden and every panel
  * shows, so nothing is lost.
  *
  * This function is written out on its own into kerf.js (with toString), so
@@ -25,6 +26,8 @@ export function enhanceTabs(doc: Document): void {
     root.setAttribute("data-k-tabs", "");
     const base = root.id || `k-tabs-${++count}`;
 
+    const own = panels.map((p) => !!p.id);
+
     const select = (i: number, focus: boolean) => {
       tabs.forEach((t, j) => {
         const on = i === j;
@@ -33,6 +36,11 @@ export function enhanceTabs(doc: Document): void {
         panels[j]!.hidden = !on;
       });
       if (focus) tabs[i]!.focus();
+    };
+
+    const pick = (i: number, focus: boolean) => {
+      select(i, focus);
+      if (own[i]) doc.defaultView?.history.replaceState(doc.defaultView.history.state, "", `#${panels[i]!.id}`);
     };
 
     tabs.forEach((t, i) => {
@@ -45,7 +53,7 @@ export function enhanceTabs(doc: Document): void {
       p.setAttribute("role", "tabpanel");
       p.setAttribute("aria-labelledby", t.id);
       if (!p.hasAttribute("tabindex")) p.tabIndex = 0;
-      t.addEventListener("click", () => select(i, false));
+      t.addEventListener("click", () => pick(i, false));
     });
     list.setAttribute("role", "tablist");
 
@@ -62,7 +70,7 @@ export function enhanceTabs(doc: Document): void {
         : -1;
       if (to < 0) return;
       e.preventDefault();
-      select(to, true);
+      pick(to, true);
     });
 
     const fromAddress = () => panels.findIndex((p) => p.id && `#${p.id}` === doc.location.hash);
@@ -71,7 +79,10 @@ export function enhanceTabs(doc: Document): void {
     select(first >= 0 ? first : Math.max(0, written), false);
     doc.defaultView?.addEventListener("hashchange", () => {
       const i = fromAddress();
-      if (i >= 0) select(i, false);
+      if (i < 0) return;
+      select(i, false);
+      // The browser could not go to it while it was hidden.
+      panels[i]!.scrollIntoView();
     });
   };
   doc.querySelectorAll<HTMLElement>(".k-tabs").forEach(wire);
