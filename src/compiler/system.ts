@@ -58,6 +58,8 @@ export const FLAGS = [
   "fixed", "upright", "drift", "reveal-open", "reveal-line", "parallax",
   // 0.16: a checkbox that pauses the drifting strips (WCAG 2.2.2).
   "drift-pause",
+  // 0.19: how lines are shared out.
+  "balance", "pretty",
 ] as const;
 export type Flag = (typeof FLAGS)[number];
 export const isFlag = (p: string): p is Flag => (FLAGS as readonly string[]).includes(p);
@@ -318,6 +320,8 @@ export const PROPS: readonly Prop[] = [
   "clamp",
   "wrap",
   "nowrap",
+  "balance",
+  "pretty",
   "tabular",
   "strike",
   "no-underline",

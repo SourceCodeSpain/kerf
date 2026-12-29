@@ -194,6 +194,8 @@ working around the check. Errors fail the build; warnings should be fixed too.
   \`grow\`; breakpoints as prefixes (\`md:row 24\`), phones first.
 - Text: \`text-start|text-center|text-end\` (no text-left: they follow the
   reading direction), \`italic\`, \`uppercase\`, \`truncate\`, \`clamp 3\`.
+  Headings and paragraphs never end on one lonely word; for text in other
+  elements, \`balance\` (short) or \`pretty\` (long).
 - Images need \`alt\`, \`width\` and \`height\`; \`ratio 16:9 cover round\` shapes them.
 - Links and buttons need a name; form fields need a label; pages need \`lang\`,
   a \`<title>\`, a \`<main>\` and an \`<h1>\`. A sticky header needs

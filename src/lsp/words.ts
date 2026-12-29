@@ -178,6 +178,8 @@ const FLAG_DETAIL: Record<string, string> = {
   clip: "cut off what's past the edges (a rounded frame)",
   "scroll-y": "scroll up and down inside, not the page",
   nowrap: "text on one line",
+  balance: "lines of about the same length (headings and buttons have it already)",
+  pretty: "no last line of one lonely word (paragraphs and lists have it already)",
   tabular: "figures of equal width",
   strike: "struck through",
   lift: "rises on hover and focus, with a deeper shadow",

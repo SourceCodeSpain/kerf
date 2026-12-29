@@ -123,6 +123,10 @@ export interface ComponentProps {
   "scroll-y"?: boolean;
   /** Text on one line. */
   nowrap?: boolean;
+  /** Lines of about the same length, as headings have. */
+  balance?: boolean;
+  /** No last line of one lonely word, as paragraphs and list items have. */
+  pretty?: boolean;
   /** Figures of equal width, for numbers that change or line up. */
   tabular?: boolean;
   /** Struck through. */

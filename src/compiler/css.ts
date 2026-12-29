@@ -209,6 +209,10 @@ export function atomDeclarations(a: Atom, sys: System): string[] {
       return ["overflow-x: hidden", "overflow-y: auto"];
     case "nowrap":
       return ["white-space: nowrap"];
+    case "balance":
+      return ["text-wrap-style: balance"];
+    case "pretty":
+      return ["text-wrap-style: pretty"];
     case "tabular":
       return ["font-variant-numeric: tabular-nums"];
     case "strike":
@@ -599,6 +603,7 @@ function componentRules(name: string, variant: string | undefined, sys: System):
           // ancestor's "wrap" (overflow-wrap: anywhere is inherited, and in a
           // table cell it lets the column shrink to one letter).
           "overflow-wrap: break-word",
+          "text-wrap-style: balance",
         ]
       : [];
   const out = [rule(selector, [...reset, ...propsDeclarations(props, sys)])];
@@ -1194,6 +1199,12 @@ export function buildCss(usage: Usage, sys: System, options: CssOptions = {}): s
     // A word longer than the line breaks rather than widening the page (a
     // long town name in a big heading on a narrow phone).
     rule(":where(h1, h2, h3, h4, h5, h6)", ["overflow-wrap: break-word", ...(sys.headings ? ["font-family: var(--k-font-headings)"] : [])]),
+    // No last line of one lonely word: short text shares its words out over
+    // its lines, longer text only keeps the last line from being too short.
+    // The -style property, not text-wrap: that one would also undo nowrap.
+    // Browsers without it wrap as they always have.
+    rule(":where(h1, h2, h3, h4, h5, h6, button, caption, legend)", ["text-wrap-style: balance"]),
+    rule(":where(p, li, dt, dd, blockquote, figcaption, label)", ["text-wrap-style: pretty"]),
     ...(usage.fields ? fieldRules(sys) : []),
     // Prose content arrives at runtime, so its code and tables are styled too.
     ...(usage.code || usesProse ? codeRules(sys) : []),

@@ -27,3 +27,23 @@ describe("wrap", () => {
     expect(r.css).toContain(":where(th, td) :where(button, .k-button");
   });
 });
+
+describe("no last line of one lonely word", () => {
+  const page = (s: string) => compile({ brand: { hue: 250 } }, [{ path: "page.html", source: s }]);
+
+  test("headings share their words out, paragraphs keep the last line from being too short", () => {
+    const { css } = page(`<h1>Watch it being made</h1><p>One</p>`);
+    expect(css).toContain(":where(h1, h2, h3, h4, h5, h6, button, caption, legend) {\n  text-wrap-style: balance;\n}");
+    expect(css).toContain(":where(p, li, dt, dd, blockquote, figcaption, label) {\n  text-wrap-style: pretty;\n}");
+    // text-wrap would also set the mode, and undo nowrap on a parent.
+    expect(css).not.toMatch(/text-wrap:/);
+  });
+
+  test("balance and pretty, for text in other elements", () => {
+    const r = page(`<span s="balance md:pretty">a</span><div s="pretty">b</div>`);
+    expect(r.diagnostics).toEqual([]);
+    expect(r.css).toContain(".k-balance {\n  text-wrap-style: balance;\n}");
+    expect(r.css).toContain(".k-pretty {\n  text-wrap-style: pretty;\n}");
+    expect(r.css).toContain(".k-md-pretty {\n    text-wrap-style: pretty;");
+  });
+});
